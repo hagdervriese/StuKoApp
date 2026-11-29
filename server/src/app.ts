@@ -627,6 +627,8 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
         effectiveFrom: `${currentYear}-01`,
         targetHours: 160,
         workdaysPerMonth: 20,
+        dailyHours: 8,
+        annualVacationDays: 20,
         hourlyWage: 13.5,
         standardPayoutHours: 160,
         wageGroupId: null,
@@ -636,6 +638,12 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
           effectiveFrom: contract.effectiveFrom ?? `${currentYear}-01`,
           targetHours: Number(contract.targetHours),
           workdaysPerMonth: Number(contract.workdaysPerMonth),
+          dailyHours:
+            contract.dailyHours !== undefined ? Number(contract.dailyHours) : undefined,
+          annualVacationDays:
+            contract.annualVacationDays !== undefined
+              ? Number(contract.annualVacationDays)
+              : undefined,
           hourlyWage: Number(contract.hourlyWage),
           standardPayoutHours: Number(contract.standardPayoutHours),
           wageGroupId: contract.wageGroupId ?? null,
@@ -725,6 +733,8 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
         !/^\d{4}-\d{2}$/.test(c.effectiveFrom) ||
         c.targetHours < 0 ||
         c.workdaysPerMonth <= 0 ||
+        (c.dailyHours !== undefined && c.dailyHours <= 0) ||
+        (c.annualVacationDays !== undefined && c.annualVacationDays < 0) ||
         c.hourlyWage < 0
       ) {
         return reply.code(400).send({ error: 'INVALID_CONTRACT_TERMS' });

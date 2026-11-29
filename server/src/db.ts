@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_COMPANY_SETTINGS,
+  round2,
   type CompanySettings,
   type DailyEntryInput,
   type FederalState,
@@ -229,6 +230,12 @@ export class StuKoDatabase {
       this.db.exec(
         'ALTER TABLE employee_contracts ADD COLUMN wage_group_id INTEGER REFERENCES wage_groups(id) ON DELETE RESTRICT;',
       );
+    }
+    if (!contractCols.has('daily_hours')) {
+      this.db.exec('ALTER TABLE employee_contracts ADD COLUMN daily_hours REAL;');
+    }
+    if (!contractCols.has('annual_vacation_days')) {
+      this.db.exec('ALTER TABLE employee_contracts ADD COLUMN annual_vacation_days REAL;');
     }
 
     // Seed default German statutory minimum wage group if no wage groups exist yet
@@ -654,19 +661,33 @@ export class StuKoDatabase {
         'SELECT * FROM employee_contracts WHERE employee_id = ? ORDER BY effective_from ASC',
       )
       .all(employeeId) as Array<Record<string, unknown>>;
-    return rows.map((row) => ({
-      id: Number(row.id),
-      employeeId: Number(row.employee_id),
-      effectiveFrom: String(row.effective_from),
-      targetHours: Number(row.target_hours),
-      workdaysPerMonth: Number(row.workdays_per_month),
-      hourlyWage: Number(row.hourly_wage),
-      standardPayoutHours: Number(row.standard_payout_hours),
-      wageGroupId:
-        row.wage_group_id === null || row.wage_group_id === undefined
-          ? null
-          : Number(row.wage_group_id),
-    }));
+    return rows.map((row) => {
+      const targetHours = Number(row.target_hours);
+      const workdaysPerMonth = Number(row.workdays_per_month);
+      const fallbackDaily =
+        workdaysPerMonth > 0 ? round2(targetHours / workdaysPerMonth) : 8;
+      return {
+        id: Number(row.id),
+        employeeId: Number(row.employee_id),
+        effectiveFrom: String(row.effective_from),
+        targetHours,
+        workdaysPerMonth,
+        dailyHours:
+          row.daily_hours === null || row.daily_hours === undefined
+            ? fallbackDaily
+            : Number(row.daily_hours),
+        annualVacationDays:
+          row.annual_vacation_days === null || row.annual_vacation_days === undefined
+            ? workdaysPerMonth
+            : Number(row.annual_vacation_days),
+        hourlyWage: Number(row.hourly_wage),
+        standardPayoutHours: Number(row.standard_payout_hours),
+        wageGroupId:
+          row.wage_group_id === null || row.wage_group_id === undefined
+            ? null
+            : Number(row.wage_group_id),
+      };
+    });
   }
 
   replaceContracts(
@@ -680,15 +701,29 @@ export class StuKoDatabase {
       this.db.prepare('DELETE FROM employee_contracts WHERE employee_id = ?').run(employeeId);
       const stmt = this.db.prepare(
         `INSERT INTO employee_contracts
-          (employee_id, effective_from, target_hours, workdays_per_month, hourly_wage, standard_payout_hours, wage_group_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          (employee_id, effective_from, target_hours, workdays_per_month, daily_hours, annual_vacation_days, hourly_wage, standard_payout_hours, wage_group_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const c of contracts) {
+        const dailyHours =
+          c.dailyHours !== undefined && Number.isFinite(c.dailyHours) && c.dailyHours > 0
+            ? c.dailyHours
+            : c.workdaysPerMonth > 0
+              ? round2(c.targetHours / c.workdaysPerMonth)
+              : 8;
+        const annualVacationDays =
+          c.annualVacationDays !== undefined &&
+          Number.isFinite(c.annualVacationDays) &&
+          c.annualVacationDays >= 0
+            ? c.annualVacationDays
+            : c.workdaysPerMonth;
         stmt.run(
           employeeId,
           c.effectiveFrom,
           c.targetHours,
           c.workdaysPerMonth,
+          dailyHours,
+          annualVacationDays,
           c.hourlyWage,
           c.standardPayoutHours,
           c.wageGroupId ?? null,

@@ -253,10 +253,13 @@ export function calculateMonth(
       ]),
     );
 
-  const dailyFactorMinutes =
-    input.contract.workdaysPerMonth > 0
-      ? decimalHoursToMinutes(input.contract.targetHours / input.contract.workdaysPerMonth)
-      : 0;
+  const effectiveDailyHours =
+    input.contract.dailyHours !== undefined && input.contract.dailyHours > 0
+      ? input.contract.dailyHours
+      : input.contract.workdaysPerMonth > 0
+        ? input.contract.targetHours / input.contract.workdaysPerMonth
+        : 0;
+  const dailyFactorMinutes = decimalHoursToMinutes(effectiveDailyHours);
 
   const monthPrefix = `${String(input.year).padStart(4, '0')}-${String(input.month).padStart(2, '0')}-`;
   const seenDates = new Set<string>();
@@ -395,8 +398,13 @@ export function calculateMonth(
   const wageChanged = carryIn.previousHourlyWage !== hourlyWage;
 
   // Vacation account: NEVER reduced on wage increase (§ 11 Abs. 1 S. 2 BUrlG)
+  // Monthly accrual = annual vacation hours / 12 (statutory 4 weeks = workdaysPerMonth * dailyHours)
   const vacPrev = carryIn.previousVacationHours;
-  const vacAccrual = payoutTarget > 0 ? input.contract.targetHours / 12 : 0;
+  const annualVacationHours =
+    input.contract.annualVacationDays !== undefined && input.contract.annualVacationDays >= 0
+      ? input.contract.annualVacationDays * effectiveDailyHours
+      : input.contract.targetHours;
+  const vacAccrual = payoutTarget > 0 ? annualVacationHours / 12 : 0;
   const vacHoursTaken = normalizeZero(-vacationPaidHours);
 
   let vacRolloverOut = 0;

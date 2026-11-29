@@ -125,6 +125,10 @@ export interface MonthlyContractTerms {
   targetHours: number;
   /** Reference workdays per month (Arbeitstage pro Monat), e.g. 20 */
   workdaysPerMonth: number;
+  /** Working hours per day (Arbeitsstunden pro Tag) used for vacation/sick credit, e.g. 8 */
+  dailyHours?: number;
+  /** Contractual annual vacation entitlement in days (Urlaub/Jahr in Tagen; statutory 4 weeks = workdaysPerMonth), e.g. 20 */
+  annualVacationDays?: number;
   /** Hourly gross wage in currency units (e.g. EUR), e.g. 12.5 */
   hourlyWage: number;
   /** Desired standard monthly payout hours (Regel-Auszahlung, informational/default) */

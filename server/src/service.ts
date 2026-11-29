@@ -104,6 +104,8 @@ export function resolveContractForMonth(
   return {
     targetHours: effective.targetHours,
     workdaysPerMonth: effective.workdaysPerMonth,
+    dailyHours: effective.dailyHours,
+    annualVacationDays: effective.annualVacationDays,
     hourlyWage,
     standardPayoutHours: effective.standardPayoutHours,
     wageGroupName,

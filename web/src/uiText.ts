@@ -100,6 +100,12 @@ export interface UiStrings {
     deleteAdminPasswordLabel: string;
     deleteConfirmButton: string;
     deleteInvalidPassword: string;
+    dailyHours: string;
+    dailyHoursFull: string;
+    annualVacationDays: string;
+    hoursMismatchWarning: string;
+    vacationBelowMinWarning: string;
+    vacationAccrualHint: string;
   };
   wageGroups: {
     title: string;
@@ -334,6 +340,14 @@ const DE: UiStrings = {
     deleteAdminPasswordLabel: 'Administrator-Passwort zur Freigabe',
     deleteConfirmButton: 'Endgültig löschen',
     deleteInvalidPassword: 'Das eingegebene Administrator-Passwort ist ungültig.',
+    dailyHours: 'Std./Tag',
+    dailyHoursFull: 'Arbeitsstunden pro Tag',
+    annualVacationDays: 'Urlaub/Jahr (Tage)',
+    hoursMismatchWarning:
+      'Hinweis ({from}): Arbeitstage ({days}) × Arbeitsstunden/Tag ({daily} h) = {expected} h – weicht von den Sollstunden ({target} h) ab.',
+    vacationBelowMinWarning:
+      'Hinweis ({from}): {vacDays} Urlaubstage/Jahr unterschreiten den gesetzlichen Mindesturlaub von 4 Wochen ({minDays} Tage bei {minDays} Arbeitstagen/Monat).',
+    vacationAccrualHint: '{yearHours} h/Jahr · {monthHours} h/Monat',
   },
   wageGroups: {
     title: 'Lohngruppen',
@@ -568,6 +582,14 @@ const EN: UiStrings = {
     deleteAdminPasswordLabel: 'Administrator password to confirm',
     deleteConfirmButton: 'Delete permanently',
     deleteInvalidPassword: 'The administrator password is invalid.',
+    dailyHours: 'Hours/Day',
+    dailyHoursFull: 'Working Hours per Day',
+    annualVacationDays: 'Vacation/Year (Days)',
+    hoursMismatchWarning:
+      'Notice ({from}): Workdays ({days}) × Hours/day ({daily} h) = {expected} h — does not match target hours ({target} h).',
+    vacationBelowMinWarning:
+      'Notice ({from}): {vacDays} vacation days/year is below the statutory 4-week minimum ({minDays} days for {minDays} workdays/month).',
+    vacationAccrualHint: '{yearHours} h/yr · {monthHours} h/mo',
   },
   wageGroups: {
     title: 'Wage Groups',

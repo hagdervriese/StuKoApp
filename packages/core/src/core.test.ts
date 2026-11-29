@@ -283,4 +283,51 @@ describe('core business rules & agreed bugfixes', () => {
     expect(jan6.sickMinutes).toBe(480);
     expect(jan6.vacationMinutes).toBe(0);
   });
+
+  it('uses explicit dailyHours for vacation/sick credit and annualVacationDays / 12 for monthly accrual', () => {
+    // 20 workdays/month, 7.5 h/day, 24 vacation days/year -> 24 * 7.5 = 180 h/year -> 15 h/month accrual
+    const customContract: MonthlyContractTerms = {
+      targetHours: 150,
+      workdaysPerMonth: 20,
+      dailyHours: 7.5,
+      annualVacationDays: 24,
+      hourlyWage: 14.0,
+      standardPayoutHours: 150,
+    };
+    const months = makeEmptyYearInputs(2025, customContract);
+    months[0]!.days.push(
+      {
+        date: '2025-01-02',
+        shiftStartMinutes: null,
+        shiftEndMinutes: null,
+        workMinutes: 0,
+        isVacation: true,
+        isSick: false,
+        holidayMinutes: 0,
+      },
+      {
+        date: '2025-01-03',
+        shiftStartMinutes: null,
+        shiftEndMinutes: null,
+        workMinutes: 0,
+        isVacation: false,
+        isSick: true,
+        holidayMinutes: 0,
+      },
+    );
+
+    const res = calculateYear(
+      2025,
+      { vacationHours: 0, overtimeHours: 0, previousHourlyWage: 14.0 },
+      months,
+      DEFAULT_COMPANY_SETTINGS,
+    );
+    const jan = res.months[0]!;
+    expect(jan.dailyFactorMinutes).toBe(450); // 7:30 h
+    expect(jan.days[0]!.vacationMinutes).toBe(450);
+    expect(jan.days[1]!.sickMinutes).toBe(450);
+    expect(jan.vacationAccount.accrual).toBeCloseTo(15, 6); // 24 * 7.5 / 12
+    expect(res.reconciliation.totalVacationAccrual).toBeCloseTo(180, 6);
+    expect(res.reconciliation.isBalanced).toBe(true);
+  });
 });

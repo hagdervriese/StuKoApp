@@ -94,6 +94,8 @@ export function EmployeesView({
   const [exitDate, setExitDate] = useState('');
   const [initTarget, setInitTarget] = useState('160');
   const [initDays, setInitDays] = useState('20');
+  const [initDailyHours, setInitDailyHours] = useState('8');
+  const [initAnnualVacDays, setInitAnnualVacDays] = useState('20');
   const [initWageGroupId, setInitWageGroupId] = useState<number | null>(null);
   const [initWage, setInitWage] = useState('13.5');
   const [initPayout, setInitPayout] = useState('160');
@@ -108,6 +110,8 @@ export function EmployeesView({
     setExitDate('');
     setInitTarget('160');
     setInitDays('20');
+    setInitDailyHours('8');
+    setInitAnnualVacDays('20');
     setInitWageGroupId(null);
     setInitWage('13.5');
     setInitPayout('160');
@@ -131,12 +135,19 @@ export function EmployeesView({
     setContractsEmp(emp);
     setContractDraft(
       emp.contracts.length > 0
-        ? emp.contracts.map((c) => ({ ...c }))
+        ? emp.contracts.map((c) => ({
+            ...c,
+            dailyHours:
+              c.dailyHours ?? (c.workdaysPerMonth > 0 ? round2(c.targetHours / c.workdaysPerMonth) : 8),
+            annualVacationDays: c.annualVacationDays ?? c.workdaysPerMonth,
+          }))
         : [
             {
               effectiveFrom: `${currentYear}-01`,
               targetHours: 160,
               workdaysPerMonth: 20,
+              dailyHours: 8,
+              annualVacationDays: 20,
               hourlyWage: 13.5,
               standardPayoutHours: 160,
             },
@@ -170,6 +181,8 @@ export function EmployeesView({
             effectiveFrom: `${currentYear}-01`,
             targetHours: Number(initTarget.replace(',', '.')) || 160,
             workdaysPerMonth: Number(initDays.replace(',', '.')) || 20,
+            dailyHours: Number(initDailyHours.replace(',', '.')) || 8,
+            annualVacationDays: Number(initAnnualVacDays.replace(',', '.')) || 20,
             hourlyWage: Number(initWage.replace(',', '.')) || 13.5,
             standardPayoutHours: Number(initPayout.replace(',', '.')) || 160,
             wageGroupId: initWageGroupId,
@@ -195,6 +208,8 @@ export function EmployeesView({
     currentYear,
     initTarget,
     initDays,
+    initDailyHours,
+    initAnnualVacDays,
     initWageGroupId,
     initWage,
     initPayout,
@@ -426,47 +441,101 @@ export function EmployeesView({
               </div>
             </div>
 
-            {!editingEmp && (
-              <div className="form-grid" style={{ marginTop: 12 }}>
-                <div className="field">
-                  <label>{t.overview.targetHours}</label>
-                  <input value={initTarget} onChange={(e) => setInitTarget(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>{t.overview.workdaysPerMonth}</label>
-                  <input value={initDays} onChange={(e) => setInitDays(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label>{ui.employees.wageSource}</label>
-                  <select
-                    value={initWageGroupId === null ? '' : String(initWageGroupId)}
-                    onChange={(e) =>
-                      setInitWageGroupId(e.target.value === '' ? null : Number(e.target.value))
-                    }
-                  >
-                    <option value="">{ui.employees.individualWage}</option>
-                    {wageGroups.map((wg) => (
-                      <option key={wg.id} value={wg.id}>
-                        {wg.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label>{t.overview.hourlyWage} ({currency})</label>
-                  <input
-                    disabled={initWageGroupId !== null}
-                    placeholder={initWageGroupId !== null ? ui.employees.fromWageGroup : undefined}
-                    value={initWageGroupId !== null ? '' : initWage}
-                    onChange={(e) => setInitWage(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label>{t.overview.standardPayout}</label>
-                  <input value={initPayout} onChange={(e) => setInitPayout(e.target.value)} />
-                </div>
-              </div>
-            )}
+            {!editingEmp && (() => {
+              const tVal = Number(initTarget.replace(',', '.')) || 0;
+              const dVal = Number(initDays.replace(',', '.')) || 0;
+              const dhVal = Number(initDailyHours.replace(',', '.')) || 0;
+              const vVal = Number(initAnnualVacDays.replace(',', '.')) || 0;
+              const expected = round2(dVal * dhVal);
+              const hasMismatch = dVal > 0 && dhVal > 0 && Math.abs(tVal - expected) > 0.05;
+              const vacBelowMin = dVal > 0 && vVal < dVal;
+              const annualVacHours = round2(vVal * dhVal);
+              const monthlyVacHours = round2(annualVacHours / 12);
+              return (
+                <>
+                  <div className="form-grid" style={{ marginTop: 12 }}>
+                    <div className="field">
+                      <label>{t.overview.targetHours}</label>
+                      <input value={initTarget} onChange={(e) => setInitTarget(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label>{t.overview.workdaysPerMonth}</label>
+                      <input value={initDays} onChange={(e) => setInitDays(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label>{ui.employees.dailyHoursFull}</label>
+                      <input
+                        value={initDailyHours}
+                        onChange={(e) => setInitDailyHours(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>{ui.employees.annualVacationDays}</label>
+                      <input
+                        value={initAnnualVacDays}
+                        onChange={(e) => setInitAnnualVacDays(e.target.value)}
+                      />
+                      <span className="field-hint">
+                        {ui.employees.vacationAccrualHint
+                          .replace('{yearHours}', formatDecimal(annualVacHours, locale))
+                          .replace('{monthHours}', formatDecimal(monthlyVacHours, locale))}
+                      </span>
+                    </div>
+                    <div className="field">
+                      <label>{ui.employees.wageSource}</label>
+                      <select
+                        value={initWageGroupId === null ? '' : String(initWageGroupId)}
+                        onChange={(e) =>
+                          setInitWageGroupId(e.target.value === '' ? null : Number(e.target.value))
+                        }
+                      >
+                        <option value="">{ui.employees.individualWage}</option>
+                        {wageGroups.map((wg) => (
+                          <option key={wg.id} value={wg.id}>
+                            {wg.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>{t.overview.hourlyWage} ({currency})</label>
+                      <input
+                        disabled={initWageGroupId !== null}
+                        placeholder={initWageGroupId !== null ? ui.employees.fromWageGroup : undefined}
+                        value={initWageGroupId !== null ? '' : initWage}
+                        onChange={(e) => setInitWage(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>{t.overview.standardPayout}</label>
+                      <input value={initPayout} onChange={(e) => setInitPayout(e.target.value)} />
+                    </div>
+                  </div>
+                  {(hasMismatch || vacBelowMin) && (
+                    <div className="alert alert-warning" style={{ marginTop: 10 }}>
+                      {hasMismatch && (
+                        <div>
+                          {ui.employees.hoursMismatchWarning
+                            .replace('{from}', `${currentYear}-01`)
+                            .replace('{days}', formatDecimal(dVal, locale))
+                            .replace('{daily}', formatDecimal(dhVal, locale))
+                            .replace('{expected}', formatDecimal(expected, locale))
+                            .replace('{target}', formatDecimal(tVal, locale))}
+                        </div>
+                      )}
+                      {vacBelowMin && (
+                        <div>
+                          {ui.employees.vacationBelowMinWarning
+                            .replace('{from}', `${currentYear}-01`)
+                            .replace('{vacDays}', formatDecimal(vVal, locale))
+                            .replaceAll('{minDays}', formatDecimal(dVal, locale))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             <div className="toolbar-group" style={{ marginTop: 14 }}>
               <button type="submit" className="btn btn-primary">
@@ -559,6 +628,8 @@ export function EmployeesView({
                     <th>{ui.employees.effectiveFrom}</th>
                     <th className="num">{t.overview.targetHours}</th>
                     <th className="num">{t.overview.workdaysPerMonth}</th>
+                    <th className="num">{ui.employees.dailyHours}</th>
+                    <th className="num">{ui.employees.annualVacationDays}</th>
                     <th>{ui.employees.wageSource}</th>
                     <th className="num">{t.overview.hourlyWage} ({currency})</th>
                     <th className="num">{t.overview.standardPayout}</th>
@@ -568,13 +639,19 @@ export function EmployeesView({
                 <tbody>
                   {contractDraft.map((row, idx) => {
                     const usesGroup = row.wageGroupId != null;
+                    const dailyH =
+                      row.dailyHours ??
+                      (row.workdaysPerMonth > 0 ? round2(row.targetHours / row.workdaysPerMonth) : 8);
+                    const vacDays = row.annualVacationDays ?? row.workdaysPerMonth;
+                    const annualVacH = round2(vacDays * dailyH);
+                    const monthlyVacH = round2(annualVacH / 12);
                     return (
                       <tr key={idx}>
                         <td>
                           <input
                             value={row.effectiveFrom}
                             placeholder="2025-01"
-                            style={{ width: 100 }}
+                            style={{ width: 92 }}
                             onChange={(e) =>
                               setContractDraft((prev) =>
                                 prev.map((c, i) =>
@@ -588,7 +665,7 @@ export function EmployeesView({
                           <input
                             type="number"
                             step="0.5"
-                            style={{ width: 90, textAlign: 'right' }}
+                            style={{ width: 82, textAlign: 'right' }}
                             value={row.targetHours}
                             onChange={(e) =>
                               setContractDraft((prev) =>
@@ -603,7 +680,7 @@ export function EmployeesView({
                           <input
                             type="number"
                             step="0.5"
-                            style={{ width: 80, textAlign: 'right' }}
+                            style={{ width: 72, textAlign: 'right' }}
                             value={row.workdaysPerMonth}
                             onChange={(e) =>
                               setContractDraft((prev) =>
@@ -615,6 +692,45 @@ export function EmployeesView({
                               )
                             }
                           />
+                        </td>
+                        <td className="num">
+                          <input
+                            type="number"
+                            step="0.25"
+                            min="0.25"
+                            style={{ width: 72, textAlign: 'right' }}
+                            value={dailyH}
+                            onChange={(e) =>
+                              setContractDraft((prev) =>
+                                prev.map((c, i) =>
+                                  i === idx ? { ...c, dailyHours: Number(e.target.value) } : c,
+                                ),
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="num">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            style={{ width: 72, textAlign: 'right' }}
+                            value={vacDays}
+                            onChange={(e) =>
+                              setContractDraft((prev) =>
+                                prev.map((c, i) =>
+                                  i === idx
+                                    ? { ...c, annualVacationDays: Number(e.target.value) }
+                                    : c,
+                                ),
+                              )
+                            }
+                          />
+                          <div className="field-hint" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+                            {ui.employees.vacationAccrualHint
+                              .replace('{yearHours}', formatDecimal(annualVacH, locale))
+                              .replace('{monthHours}', formatDecimal(monthlyVacH, locale))}
+                          </div>
                         </td>
                         <td>
                           <select
@@ -697,6 +813,46 @@ export function EmployeesView({
                 </tbody>
               </table>
             </div>
+            {(() => {
+              const notices: string[] = [];
+              for (const row of contractDraft) {
+                const dailyH =
+                  row.dailyHours ??
+                  (row.workdaysPerMonth > 0 ? round2(row.targetHours / row.workdaysPerMonth) : 8);
+                const vacDays = row.annualVacationDays ?? row.workdaysPerMonth;
+                const expected = round2(row.workdaysPerMonth * dailyH);
+                if (
+                  row.workdaysPerMonth > 0 &&
+                  dailyH > 0 &&
+                  Math.abs(row.targetHours - expected) > 0.05
+                ) {
+                  notices.push(
+                    ui.employees.hoursMismatchWarning
+                      .replace('{from}', row.effectiveFrom || '–')
+                      .replace('{days}', formatDecimal(row.workdaysPerMonth, locale))
+                      .replace('{daily}', formatDecimal(dailyH, locale))
+                      .replace('{expected}', formatDecimal(expected, locale))
+                      .replace('{target}', formatDecimal(row.targetHours, locale)),
+                  );
+                }
+                if (row.workdaysPerMonth > 0 && vacDays < row.workdaysPerMonth) {
+                  notices.push(
+                    ui.employees.vacationBelowMinWarning
+                      .replace('{from}', row.effectiveFrom || '–')
+                      .replace('{vacDays}', formatDecimal(vacDays, locale))
+                      .replaceAll('{minDays}', formatDecimal(row.workdaysPerMonth, locale)),
+                  );
+                }
+              }
+              if (notices.length === 0) return null;
+              return (
+                <div className="alert alert-warning" style={{ marginTop: 10 }}>
+                  {notices.map((msg, i) => (
+                    <div key={i}>{msg}</div>
+                  ))}
+                </div>
+              );
+            })()}
             <div className="toolbar-group" style={{ marginTop: 12 }}>
               <button
                 type="button"
@@ -709,6 +865,8 @@ export function EmployeesView({
                       effectiveFrom: `${currentYear}-07`,
                       targetHours: last?.targetHours ?? 160,
                       workdaysPerMonth: last?.workdaysPerMonth ?? 20,
+                      dailyHours: last?.dailyHours ?? 8,
+                      annualVacationDays: last?.annualVacationDays ?? last?.workdaysPerMonth ?? 20,
                       hourlyWage: last?.hourlyWage ?? 13.5,
                       standardPayoutHours: last?.standardPayoutHours ?? 160,
                     },
