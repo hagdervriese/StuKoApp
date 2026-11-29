@@ -78,6 +78,9 @@ export class AutostartManager {
     if (this.platform === 'win32') {
       const bundled = path.join(this.rootDir, 'runtime', 'node.exe');
       if (fs.existsSync(bundled)) return bundled;
+    } else {
+      const bundled = path.join(this.rootDir, 'runtime', 'node');
+      if (fs.existsSync(bundled)) return bundled;
     }
     return this.execPath;
   }

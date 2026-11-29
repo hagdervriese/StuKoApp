@@ -24,7 +24,20 @@
 - **Backup wieder einspielen (direkt im Browser):** Unter **Einstellungen → Server, Netzwerk & Datensicherung → Backup wiederherstellen** können Sie entweder eine heruntergeladene `.db`-Datei hochladen oder direkt eine automatische Tagessicherung aus der Liste wählen. StuKoApp prüft die Datei vorher auf Unversehrtheit und legt automatisch eine Sicherheitskopie des aktuellen Stands (`stukoapp-before-restore-...db`) an.
 - **Notfall-Wiederherstellung von Hand (falls der Server nicht startet):** Server beenden, im Ordner `data\` die Dateien `stukoapp.db` (sowie ggf. `stukoapp.db-wal` und `stukoapp.db-shm`) löschen, gewünschte Backup-Datei nach `data\stukoapp.db` kopieren und Server neu starten.
 
-### Option 2: Linux-Server oder Büro-NAS (Docker)
+### Option 2: Linux-PC / Notebook (empfohlen – ohne Node/npm-Installation!)
+1. Laden Sie aus den **GitHub Releases** die Datei `StuKoApp-Linux-x64.tar.gz` herunter.
+2. Entpacken Sie das Archiv in einen Ordner, z. B. `~/StuKoApp`:
+   ```bash
+   tar -xzf StuKoApp-Linux-x64.tar.gz -C ~
+   ```
+3. Starten Sie StuKoApp per Doppelklick oder im Terminal:
+   ```bash
+   ~/StuKoApp/StuKoApp-starten.sh
+   ```
+   *(Funktioniert auch auf Distributionen wie KDE Linux oder älteren Ubuntu-/Debian-Systemen ohne eigenes Node.js 22 / `npm`, da die Laufzeit direkt im Paket enthalten ist!)*
+4. *(Optional)* Unter **Einstellungen → Server, Netzwerk & Datensicherung** den **Autostart** aktivieren – der `systemd`-Dienst nutzt automatisch die mitgelieferte Node-22-Laufzeit.
+
+### Option 3: Linux-Server oder Büro-NAS (Docker)
 ```bash
 git clone <repository-url> StuKoApp
 cd StuKoApp
@@ -52,7 +65,13 @@ StuKoApp ist danach unter `http://<server-ip>:8080` erreichbar. Alle Daten liege
 - **Restore in browser:** Under **Settings → Server, Network & Backup → Restore Backup**, upload any `.db` backup file or pick an automatic backup from the list. StuKoApp verifies database integrity first and automatically saves a safety copy (`stukoapp-before-restore-...db`) of the current state before replacing it.
 - **Manual emergency restore:** Stop the server, remove `data/stukoapp.db` (plus any `-wal`/`-shm` sidecars), copy your backup file to `data/stukoapp.db`, and start the server again.
 
-### Option 2: Linux Server / NAS (Docker Compose)
+### Option 2: Linux PC / Laptop (Zero-Install Bundle – No Node/npm Required)
+1. Download `StuKoApp-Linux-x64.tar.gz` from **GitHub Releases**.
+2. Extract it, e.g. `tar -xzf StuKoApp-Linux-x64.tar.gz -C ~`.
+3. Run `~/StuKoApp/StuKoApp-starten.sh` (bundles its own Node.js 22 runtime, so system Node/npm versions do not matter).
+4. *(Optional)* Enable **Autostart** in Settings — the generated `systemd --user` service automatically uses the bundled Node 22 binary.
+
+### Option 3: Linux Server / NAS (Docker Compose)
 ```bash
 git clone <repository-url> StuKoApp
 cd StuKoApp
