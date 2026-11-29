@@ -88,7 +88,57 @@ describe('@stukoapp/server API integration', () => {
     expect(payroll.rows).toHaveLength(3);
     expect(payroll.totals.lohnHours).toBeGreaterThan(300);
 
-    // 7) CSV export (DE & EN)
+    // 6b) Export & batch print must be blocked (409) while any relevant employee is still unlocked
+    for (const blockedUrl of [
+      '/api/payroll/2025/1/export.csv?locale=de',
+      '/api/payroll/2025/1/export.xlsx?locale=de',
+      '/api/payroll/2025/1/batch',
+    ]) {
+      const blockedRes = await app.inject({
+        method: 'GET',
+        url: blockedUrl,
+        headers: { cookie },
+      });
+      expect(blockedRes.statusCode).toBe(409);
+      expect(blockedRes.json().error).toBe('UNLOCKED_EMPLOYEES_EXIST');
+      expect(blockedRes.json().unlockedEmployees.length).toBeGreaterThan(0);
+    }
+
+    // Lock remaining open employees for 2025/01 so payroll export & batch print are allowed
+    for (const row of payroll.rows as Array<{ employeeId: number; isLocked: boolean }>) {
+      if (row.isLocked) continue;
+      const empYr = (
+        await app.inject({
+          method: 'GET',
+          url: `/api/employees/${row.employeeId}/years/2025`,
+          headers: { cookie },
+        })
+      ).json();
+      const jan = empYr.calculation.months[0];
+      const lockRes = await app.inject({
+        method: 'PUT',
+        url: `/api/employees/${row.employeeId}/months/2025/1`,
+        headers: { cookie },
+        payload: {
+          payoutTargetHours: jan.payout.targetHours,
+          kugHours: jan.payout.kugHours,
+          bonusHours: jan.overtimeAccount.bonus,
+          isLocked: true,
+          days: jan.days.map((d: Record<string, unknown>) => ({
+            date: d.date,
+            shiftStartMinutes: d.shiftStartMinutes,
+            shiftEndMinutes: d.shiftEndMinutes,
+            workMinutes: d.workMinutes,
+            isVacation: d.isVacation,
+            isSick: d.isSick,
+            holidayMinutes: d.holidayMinutes,
+          })),
+        },
+      });
+      expect(lockRes.statusCode).toBe(200);
+    }
+
+    // 7) CSV export (DE & EN), Excel export, and batch print succeed once all employees are locked
     const csvDe = await app.inject({
       method: 'GET',
       url: '/api/payroll/2025/1/export.csv?locale=de',
@@ -114,6 +164,14 @@ describe('@stukoapp/server API integration', () => {
     });
     expect(xlsxRes.statusCode).toBe(200);
     expect(xlsxRes.rawPayload.subarray(0, 2).toString('utf8')).toBe('PK');
+
+    const batchOk = await app.inject({
+      method: 'GET',
+      url: '/api/payroll/2025/1/batch',
+      headers: { cookie },
+    });
+    expect(batchOk.statusCode).toBe(200);
+    expect(batchOk.json().statements).toHaveLength(3);
 
     // 9) Backup download produces valid SQLite header
     const backupRes = await app.inject({

@@ -876,19 +876,38 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     return service.computePayrollMonth(Number(params.year), Number(params.month));
   });
 
+  const checkAllPayrollLocked = (year: number, month: number) => {
+    const data = service.computePayrollMonth(year, month);
+    const unlocked = data.rows
+      .filter((r) => !r.isLocked)
+      .map((r) => ({
+        employeeId: r.employeeId,
+        personnelNumber: r.personnelNumber,
+        lastName: r.lastName,
+        firstName: r.firstName,
+      }));
+    return { data, unlocked };
+  };
+
   app.get('/api/payroll/:year/:month/batch', async (req, reply) => {
     if (!requireAuth(req, reply)) return;
     const params = req.params as { year: string; month: string };
     const year = Number(params.year);
     const month = Number(params.month);
+    const { data, unlocked } = checkAllPayrollLocked(year, month);
+    if (unlocked.length > 0) {
+      return reply.code(409).send({
+        error: 'UNLOCKED_EMPLOYEES_EXIST',
+        unlockedEmployees: unlocked,
+      });
+    }
     const settings = db.getSettings();
-    const employees = db.listEmployees(false);
-    const statements = employees
-      .map((emp) => {
-        const yr = service.computeEmployeeYear(emp.id, year);
+    const statements = data.rows
+      .map((row) => {
+        const yr = service.computeEmployeeYear(row.employeeId, year);
         if (!yr) return null;
         return {
-          employee: emp,
+          employee: yr.employee,
           monthResult: yr.calculation.months[month - 1],
           holidays: yr.holidays,
           reconciliationOk: yr.calculation.reconciliation.isBalanced,
@@ -903,10 +922,18 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     if (!requireAuth(req, reply)) return;
     const params = req.params as { year: string; month: string };
     const query = req.query as { locale?: string };
+    const year = Number(params.year);
+    const month = Number(params.month);
+    const { data, unlocked } = checkAllPayrollLocked(year, month);
+    if (unlocked.length > 0) {
+      return reply.code(409).send({
+        error: 'UNLOCKED_EMPLOYEES_EXIST',
+        unlockedEmployees: unlocked,
+      });
+    }
     const settings = db.getSettings();
     const locale: Locale =
       query.locale === 'en' ? 'en' : query.locale === 'de' ? 'de' : settings.defaultLocale;
-    const data = service.computePayrollMonth(Number(params.year), Number(params.month));
     const csv = buildPayrollCsv(data, locale);
     const fname = `Lohnliste-${params.year}-${String(params.month).padStart(2, '0')}.csv`;
     return reply
@@ -919,10 +946,18 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     if (!requireAuth(req, reply)) return;
     const params = req.params as { year: string; month: string };
     const query = req.query as { locale?: string };
+    const year = Number(params.year);
+    const month = Number(params.month);
+    const { data, unlocked } = checkAllPayrollLocked(year, month);
+    if (unlocked.length > 0) {
+      return reply.code(409).send({
+        error: 'UNLOCKED_EMPLOYEES_EXIST',
+        unlockedEmployees: unlocked,
+      });
+    }
     const settings = db.getSettings();
     const locale: Locale =
       query.locale === 'en' ? 'en' : query.locale === 'de' ? 'de' : settings.defaultLocale;
-    const data = service.computePayrollMonth(Number(params.year), Number(params.month));
     const buf = await buildPayrollExcelBuffer(data, locale);
     const fname = `Lohnliste-${params.year}-${String(params.month).padStart(2, '0')}.xlsx`;
     return reply

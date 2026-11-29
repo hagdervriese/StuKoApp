@@ -53,6 +53,10 @@ export interface UiStrings {
     accountBalance: string;
     locked: string;
     open: string;
+    unlockedModalTitle: string;
+    unlockedModalMessage: string;
+    unlockedModalHint: string;
+    unlockedModalClose: string;
   };
   overview: {
     openingSection: string;
@@ -281,6 +285,11 @@ const DE: UiStrings = {
     accountBalance: 'Guthaben ges.',
     locked: 'Abgeschlossen',
     open: 'Offen',
+    unlockedModalTitle: 'Export / Druck nicht möglich',
+    unlockedModalMessage:
+      'Bevor die Lohnliste für {month} {year} gedruckt oder exportiert werden kann, müssen zuerst für alle relevanten Mitarbeiter die Monate abgeschlossen sein. Folgende Mitarbeiter sind noch offen:',
+    unlockedModalHint: 'Klicken Sie auf einen Namen, um direkt in die Monatserfassung zu wechseln.',
+    unlockedModalClose: 'Schließen',
   },
   overview: {
     openingSection: 'Jahresanfangsbestände (Vorjahr)',
@@ -510,6 +519,11 @@ const EN: UiStrings = {
     accountBalance: 'Total Balance',
     locked: 'Locked',
     open: 'Open',
+    unlockedModalTitle: 'Export / Print Blocked',
+    unlockedModalMessage:
+      'Before printing or exporting the payroll list for {month} {year}, the month must be locked for all relevant employees first. The following employees are still open:',
+    unlockedModalHint: 'Click a name to open their timesheet directly.',
+    unlockedModalClose: 'Close',
   },
   overview: {
     openingSection: 'Opening Balances (Prior Year)',

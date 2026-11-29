@@ -50,19 +50,48 @@ export function PayrollView({
   const [data, setData] = useState<PayrollMonthData | null>(null);
   const [batchData, setBatchData] = useState<BatchStatementData | null>(null);
   const [loadingBatch, setLoadingBatch] = useState(false);
+  const [unlockedWarningRows, setUnlockedWarningRows] = useState<PayrollMonthData['rows'] | null>(
+    null,
+  );
 
-  const loadPayroll = useCallback(async () => {
+  const loadPayroll = useCallback(async (): Promise<PayrollMonthData> => {
     const res = await api.getPayrollMonth(year, month);
     setData(res);
+    return res;
   }, [year, month]);
 
   useEffect(() => {
+    setUnlockedWarningRows(null);
     void loadPayroll();
   }, [loadPayroll]);
+
+  const verifyAllLockedBeforeOutput = async (): Promise<boolean> => {
+    const latest = await loadPayroll();
+    if (latest.rows.length === 0) return false;
+    const unlocked = latest.rows.filter((r) => !r.isLocked);
+    if (unlocked.length > 0) {
+      setUnlockedWarningRows(unlocked);
+      return false;
+    }
+    return true;
+  };
+
+  const handleExport = async (format: 'xlsx' | 'csv') => {
+    setLoadingBatch(true);
+    try {
+      const ready = await verifyAllLockedBeforeOutput();
+      if (!ready) return;
+      window.location.assign(`/api/payroll/${year}/${month}/export.${format}?locale=${locale}`);
+    } finally {
+      setLoadingBatch(false);
+    }
+  };
 
   const handleBatchPrint = async () => {
     setLoadingBatch(true);
     try {
+      const ready = await verifyAllLockedBeforeOutput();
+      if (!ready) return;
       const batch = await api.getPayrollBatch(year, month);
       setBatchData(batch);
       setTimeout(() => window.print(), 120);
@@ -111,19 +140,28 @@ export function PayrollView({
                 onChange={(e) => onChangeYear(Number(e.target.value))}
                 style={{ width: 88 }}
               />
-              <a
+              <button
+                type="button"
                 className="btn btn-primary"
-                href={`/api/payroll/${year}/${month}/export.xlsx?locale=${locale}`}
+                onClick={() => void handleExport('xlsx')}
+                disabled={loadingBatch || !data || data.rows.length === 0}
               >
                 {t.common.exportExcel}
-              </a>
-              <a
+              </button>
+              <button
+                type="button"
                 className="btn"
-                href={`/api/payroll/${year}/${month}/export.csv?locale=${locale}`}
+                onClick={() => void handleExport('csv')}
+                disabled={loadingBatch || !data || data.rows.length === 0}
               >
                 {t.common.exportCsv}
-              </a>
-              <button className="btn" onClick={handleBatchPrint} disabled={loadingBatch}>
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void handleBatchPrint()}
+                disabled={loadingBatch || !data || data.rows.length === 0}
+              >
                 {ui.payroll.batchPrint}
               </button>
             </div>
@@ -241,6 +279,48 @@ export function PayrollView({
             </div>
           )}
         </div>
+
+        {unlockedWarningRows && (
+          <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
+            <div className="modal-card">
+              <h3>{ui.payroll.unlockedModalTitle}</h3>
+              <p style={{ margin: '0 0 12px', color: 'var(--muted)' }}>
+                {ui.payroll.unlockedModalMessage
+                  .replace('{month}', getMonthName(month, locale))
+                  .replace('{year}', String(year))}
+              </p>
+              <ul style={{ margin: '0 0 12px', paddingLeft: 18 }}>
+                {unlockedWarningRows.map((row) => (
+                  <li key={row.employeeId} style={{ marginBottom: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ border: 'none', padding: '2px 4px', fontWeight: 600 }}
+                      onClick={() => {
+                        setUnlockedWarningRows(null);
+                        onOpenEmployeeTimesheet(row.employeeId);
+                      }}
+                    >
+                      {row.personnelNumber} – {row.lastName}, {row.firstName}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="field-hint" style={{ marginBottom: 16 }}>
+                {ui.payroll.unlockedModalHint}
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setUnlockedWarningRows(null)}
+                >
+                  {ui.payroll.unlockedModalClose}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Batch print container (all active employees, 2 pages each) */}
