@@ -252,14 +252,6 @@ export function AnnualOverviewView({
             </thead>
             <tbody>
               <tr>
-                <td><strong>{t.overview.targetHours}</strong></td>
-                <td className="num">–</td>
-                {calc.months.map((m) => (
-                  <td key={m.month} className="num">{fmt(m.contract.targetHours)}</td>
-                ))}
-                <td className="num">–</td>
-              </tr>
-              <tr>
                 <td><strong>{t.overview.paidHours}</strong></td>
                 <td className="num">–</td>
                 {calc.months.map((m) => (
