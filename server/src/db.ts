@@ -328,6 +328,43 @@ export class StuKoDatabase {
     return Number(row.cnt);
   }
 
+  countAdmins(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'")
+      .get() as { cnt: number };
+    return Number(row.cnt);
+  }
+
+  updateUser(
+    id: number,
+    data: { displayName?: string; role?: UserRole; passwordHash?: string },
+  ): UserRecord | null {
+    const existing = this.getUserById(id);
+    if (!existing) return null;
+    const nextDisplay = data.displayName !== undefined ? data.displayName.trim() : existing.displayName;
+    const nextRole = data.role ?? existing.role;
+    if (data.passwordHash) {
+      this.db
+        .prepare('UPDATE users SET display_name = ?, role = ?, password_hash = ? WHERE id = ?')
+        .run(nextDisplay, nextRole, data.passwordHash, id);
+    } else {
+      this.db
+        .prepare('UPDATE users SET display_name = ?, role = ? WHERE id = ?')
+        .run(nextDisplay, nextRole, id);
+    }
+    return this.getUserById(id);
+  }
+
+  deleteOtherSessionsForUser(userId: number, keepToken?: string): void {
+    if (keepToken) {
+      this.db
+        .prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?')
+        .run(userId, keepToken);
+    } else {
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    }
+  }
+
   createUser(
     username: string,
     displayName: string,

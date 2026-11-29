@@ -220,6 +220,24 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     return { ok: true };
   });
 
+  app.put('/api/auth/password', async (req, reply) => {
+    const user = requireAuth(req, reply);
+    if (!user) return;
+    const body = req.body as { currentPassword?: string; newPassword?: string };
+    const currentPassword = body.currentPassword ?? '';
+    const newPassword = body.newPassword ?? '';
+    if (newPassword.length < 6) {
+      return reply.code(400).send({ error: 'PASSWORD_TOO_SHORT' });
+    }
+    const withHash = db.getUserWithHashByUsername(user.username);
+    if (!withHash || !verifyPassword(currentPassword, withHash.passwordHash)) {
+      return reply.code(401).send({ error: 'INVALID_CURRENT_PASSWORD' });
+    }
+    db.updateUser(user.id, { passwordHash: hashPassword(newPassword) });
+    db.deleteOtherSessionsForUser(user.id, req.cookies[SESSION_COOKIE]);
+    return { ok: true };
+  });
+
   app.get('/api/users', async (req, reply) => {
     if (!requireAdmin(req, reply)) return;
     return { users: db.listUsers() };
@@ -252,6 +270,50 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     }
   });
 
+  app.put('/api/users/:id', async (req, reply) => {
+    const admin = requireAdmin(req, reply);
+    if (!admin) return;
+    const id = Number((req.params as { id: string }).id);
+    const target = db.getUserById(id);
+    if (!target) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    const body = req.body as {
+      displayName?: string;
+      role?: UserRole;
+      password?: string;
+    };
+
+    const nextRole: UserRole =
+      body.role === 'viewer' ? 'viewer' : body.role === 'admin' ? 'admin' : target.role;
+
+    if (target.role === 'admin' && nextRole !== 'admin' && db.countAdmins() <= 1) {
+      return reply.code(400).send({ error: 'CANNOT_DEMOTE_LAST_ADMIN' });
+    }
+
+    let passwordHash: string | undefined;
+    if (body.password !== undefined && body.password.length > 0) {
+      if (body.password.length < 6) {
+        return reply.code(400).send({ error: 'PASSWORD_TOO_SHORT' });
+      }
+      passwordHash = hashPassword(body.password);
+    }
+
+    const updated = db.updateUser(id, {
+      displayName: body.displayName?.trim() ? body.displayName.trim() : target.displayName,
+      role: nextRole,
+      passwordHash,
+    });
+
+    if (passwordHash) {
+      db.deleteOtherSessionsForUser(
+        id,
+        id === admin.id ? req.cookies[SESSION_COOKIE] : undefined,
+      );
+    }
+
+    return { user: updated };
+  });
+
   app.delete('/api/users/:id', async (req, reply) => {
     const admin = requireAdmin(req, reply);
     if (!admin) return;
@@ -259,8 +321,12 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     if (id === admin.id) {
       return reply.code(400).send({ error: 'CANNOT_DELETE_SELF' });
     }
-    const deleted = db.deleteUser(id);
-    if (!deleted) return reply.code(404).send({ error: 'NOT_FOUND' });
+    const target = db.getUserById(id);
+    if (!target) return reply.code(404).send({ error: 'NOT_FOUND' });
+    if (target.role === 'admin' && db.countAdmins() <= 1) {
+      return reply.code(400).send({ error: 'CANNOT_DELETE_LAST_ADMIN' });
+    }
+    db.deleteUser(id);
     return { ok: true };
   });
 

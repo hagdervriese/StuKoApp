@@ -226,6 +226,11 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST', body: '{}' }),
+  changeOwnPassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
 
   getSettings: () => request<{ settings: CompanySettings }>('/api/settings'),
   updateSettings: (settings: CompanySettings) =>
@@ -246,6 +251,18 @@ export const api = {
   }) =>
     request<{ user: UserInfo }>('/api/users', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    id: number,
+    payload: {
+      displayName: string;
+      role: 'admin' | 'viewer';
+      password?: string;
+    },
+  ) =>
+    request<{ user: UserInfo }>(`/api/users/${id}`, {
+      method: 'PUT',
       body: JSON.stringify(payload),
     }),
   deleteUser: (id: number) =>

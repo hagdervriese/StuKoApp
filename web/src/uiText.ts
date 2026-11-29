@@ -163,6 +163,19 @@ export interface UiStrings {
     restoreInvalidFile: string;
     usersTitle: string;
     addUser: string;
+    editUser: string;
+    editUserTitle: string;
+    newPasswordOptional: string;
+    userUpdatedOk: string;
+    ownPasswordTitle: string;
+    currentPassword: string;
+    newPassword: string;
+    confirmPassword: string;
+    changePasswordBtn: string;
+    passwordChangedOk: string;
+    passwordMismatch: string;
+    invalidCurrentPassword: string;
+    cannotDemoteLastAdmin: string;
     roleAdmin: string;
     roleViewer: string;
     deleteUser: string;
@@ -348,6 +361,19 @@ const DE: UiStrings = {
     restoreInvalidFile: 'Ungültige Backup-Datei. Bitte eine gültige StuKoApp-Datenbank (.db) wählen.',
     usersTitle: 'Benutzerkonten',
     addUser: 'Benutzer anlegen',
+    editUser: 'Bearbeiten / Passwort',
+    editUserTitle: 'Benutzer bearbeiten',
+    newPasswordOptional: 'Neues Passwort (optional, leer = unverändert)',
+    userUpdatedOk: 'Benutzer gespeichert.',
+    ownPasswordTitle: 'Mein Passwort ändern',
+    currentPassword: 'Aktuelles Passwort',
+    newPassword: 'Neues Passwort (mind. 6 Zeichen)',
+    confirmPassword: 'Neues Passwort wiederholen',
+    changePasswordBtn: 'Passwort ändern',
+    passwordChangedOk: 'Ihr Passwort wurde erfolgreich geändert.',
+    passwordMismatch: 'Die neuen Passwörter stimmen nicht überein.',
+    invalidCurrentPassword: 'Das aktuelle Passwort ist nicht korrekt.',
+    cannotDemoteLastAdmin: 'Der letzte Administrator kann nicht herabgestuft werden.',
     roleAdmin: 'Administrator (Vollzugriff)',
     roleViewer: 'Nur Lesen (z. B. Lohnbüro)',
     deleteUser: 'Löschen',
@@ -533,6 +559,19 @@ const EN: UiStrings = {
     restoreInvalidFile: 'Invalid backup file. Please choose a valid StuKoApp SQLite database (.db).',
     usersTitle: 'User Accounts',
     addUser: 'Create User',
+    editUser: 'Edit / Password',
+    editUserTitle: 'Edit User',
+    newPasswordOptional: 'New Password (optional, blank = unchanged)',
+    userUpdatedOk: 'User updated.',
+    ownPasswordTitle: 'Change My Password',
+    currentPassword: 'Current Password',
+    newPassword: 'New Password (min. 6 characters)',
+    confirmPassword: 'Confirm New Password',
+    changePasswordBtn: 'Update Password',
+    passwordChangedOk: 'Your password has been updated.',
+    passwordMismatch: 'The new passwords do not match.',
+    invalidCurrentPassword: 'Your current password is incorrect.',
+    cannotDemoteLastAdmin: 'Cannot demote the last remaining administrator.',
     roleAdmin: 'Administrator (Full Access)',
     roleViewer: 'Read-Only (e.g. Payroll)',
     deleteUser: 'Delete',

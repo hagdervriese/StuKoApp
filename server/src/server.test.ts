@@ -258,6 +258,57 @@ describe('@stukoapp/server API integration', () => {
     });
     expect(selfDel.statusCode).toBe(400);
 
+    // Cannot demote last remaining admin
+    const demoteLast = await app.inject({
+      method: 'PUT',
+      url: `/api/users/${adminId}`,
+      headers: { cookie },
+      payload: { displayName: 'Admin', role: 'viewer' },
+    });
+    expect(demoteLast.statusCode).toBe(400);
+    expect(demoteLast.json().error).toBe('CANNOT_DEMOTE_LAST_ADMIN');
+
+    // Change own password: wrong current rejected, valid succeeds and new login works
+    const badPwChange = await app.inject({
+      method: 'PUT',
+      url: '/api/auth/password',
+      headers: { cookie },
+      payload: { currentPassword: 'wrong', newPassword: 'new-strong-password' },
+    });
+    expect(badPwChange.statusCode).toBe(401);
+
+    const okPwChange = await app.inject({
+      method: 'PUT',
+      url: '/api/auth/password',
+      headers: { cookie },
+      payload: { currentPassword: 'password123', newPassword: 'new-strong-password' },
+    });
+    expect(okPwChange.statusCode).toBe(200);
+
+    const loginNew = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { username: 'admin', password: 'new-strong-password' },
+    });
+    expect(loginNew.statusCode).toBe(200);
+
+    // Admin edits viewer displayName & resets viewer password
+    const editViewer = await app.inject({
+      method: 'PUT',
+      url: `/api/users/${viewerId}`,
+      headers: { cookie },
+      payload: { displayName: 'Lohnbüro Neu', role: 'viewer', password: 'viewer-new-pass' },
+    });
+    expect(editViewer.statusCode).toBe(200);
+    expect(editViewer.json().user.displayName).toBe('Lohnbüro Neu');
+
+    const viewerLogin = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { username: 'lohnbuero', password: 'viewer-new-pass' },
+    });
+    expect(viewerLogin.statusCode).toBe(200);
+
     // Delete viewer without body (matches fixed client behavior)
     const delViewer = await app.inject({
       method: 'DELETE',

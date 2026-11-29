@@ -7,7 +7,7 @@ import {
   type Locale,
 } from '@stukoapp/core';
 import { getTranslations } from '@stukoapp/i18n';
-import { api, type AutostartStatus, type UserInfo } from '../api.js';
+import { api, ApiError, type AutostartStatus, type UserInfo } from '../api.js';
 import { buildTopbarStyle } from '../App.js';
 import { getUiStrings } from '../uiText.js';
 import type { DirtyController } from './UnsavedChangesModal.js';
@@ -87,9 +87,21 @@ export function SettingsView({
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [restoreErr, setRestoreErr] = useState<string | null>(null);
 
+  // Own password change state
+  const [curPw, setCurPw] = useState('');
+  const [newOwnPw, setNewOwnPw] = useState('');
+  const [confirmOwnPw, setConfirmOwnPw] = useState('');
+  const [ownPwOk, setOwnPwOk] = useState(false);
+  const [ownPwErr, setOwnPwErr] = useState<string | null>(null);
+
   // User management
   const [users, setUsers] = useState<UserInfo[]>([]);
   const [userError, setUserError] = useState<string | null>(null);
+  const [userSavedOk, setUserSavedOk] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserInfo | null>(null);
+  const [editDisplay, setEditDisplay] = useState('');
+  const [editRole, setEditRole] = useState<'admin' | 'viewer'>('viewer');
+  const [editPass, setEditPass] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newDisplay, setNewDisplay] = useState('');
   const [newPass, setNewPass] = useState('');
@@ -225,6 +237,64 @@ export function SettingsView({
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOwnPwErr(null);
+    setOwnPwOk(false);
+    if (newOwnPw !== confirmOwnPw) {
+      setOwnPwErr(ui.settings.passwordMismatch);
+      return;
+    }
+    try {
+      await api.changeOwnPassword(curPw, newOwnPw);
+      setCurPw('');
+      setNewOwnPw('');
+      setConfirmOwnPw('');
+      setOwnPwOk(true);
+      setTimeout(() => setOwnPwOk(false), 3500);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'INVALID_CURRENT_PASSWORD') {
+        setOwnPwErr(ui.settings.invalidCurrentPassword);
+      } else {
+        setOwnPwErr(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
+
+  const startEditUser = (u: UserInfo) => {
+    setEditingUser(u);
+    setEditDisplay(u.displayName);
+    setEditRole(u.role);
+    setEditPass('');
+    setUserError(null);
+    setUserSavedOk(false);
+  };
+
+  const handleSaveEditUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setUserError(null);
+    try {
+      await api.updateUser(editingUser.id, {
+        displayName: editDisplay,
+        role: editRole,
+        password: editPass.length > 0 ? editPass : undefined,
+      });
+      setEditingUser(null);
+      setEditPass('');
+      setUserSavedOk(true);
+      const res = await api.listUsers();
+      setUsers(res.users);
+      setTimeout(() => setUserSavedOk(false), 3000);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'CANNOT_DEMOTE_LAST_ADMIN') {
+        setUserError(ui.settings.cannotDemoteLastAdmin);
+      } else {
+        setUserError(err instanceof Error ? err.message : String(err));
+      }
+    }
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
@@ -628,11 +698,115 @@ export function SettingsView({
         )}
       </div>
 
+      {/* Own Password Change (for every logged-in user) */}
+      <form className="card" onSubmit={handleChangeOwnPassword}>
+        <h2>{ui.settings.ownPasswordTitle}</h2>
+        {ownPwErr && <div className="alert alert-error">{ownPwErr}</div>}
+        {ownPwOk && <div className="alert alert-success">{ui.settings.passwordChangedOk}</div>}
+        <div className="form-grid" style={{ alignItems: 'end' }}>
+          <div className="field">
+            <label>{ui.settings.currentPassword}</label>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={curPw}
+              onChange={(e) => setCurPw(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label>{ui.settings.newPassword}</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={newOwnPw}
+              onChange={(e) => setNewOwnPw(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label>{ui.settings.confirmPassword}</label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              value={confirmOwnPw}
+              onChange={(e) => setConfirmOwnPw(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <button type="submit" className="btn btn-primary">
+              {ui.settings.changePasswordBtn}
+            </button>
+          </div>
+        </div>
+      </form>
+
       {/* User Management */}
       {isAdmin && (
         <div className="card">
           <h2>{ui.settings.usersTitle}</h2>
           {userError && <div className="alert alert-error">{userError}</div>}
+          {userSavedOk && <div className="alert alert-success">{ui.settings.userUpdatedOk}</div>}
+
+          {editingUser && (
+            <form
+              onSubmit={handleSaveEditUser}
+              className="card"
+              style={{ background: '#f8fafc', marginBottom: 14 }}
+            >
+              <h3>
+                {ui.settings.editUserTitle}: <code>{editingUser.username}</code>
+              </h3>
+              <div className="form-grid" style={{ alignItems: 'end' }}>
+                <div className="field">
+                  <label>{ui.setup.displayName}</label>
+                  <input
+                    required
+                    value={editDisplay}
+                    onChange={(e) => setEditDisplay(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Rolle / Role</label>
+                  <select
+                    value={editRole}
+                    onChange={(e) =>
+                      setEditRole(e.target.value === 'admin' ? 'admin' : 'viewer')
+                    }
+                  >
+                    <option value="admin">{ui.settings.roleAdmin}</option>
+                    <option value="viewer">{ui.settings.roleViewer}</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>{ui.settings.newPasswordOptional}</label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={editPass}
+                    onChange={(e) => setEditPass(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="toolbar-group" style={{ marginTop: 12 }}>
+                <button type="submit" className="btn btn-primary btn-sm">
+                  {t.common.save}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setEditingUser(null)}
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="table-wrap" style={{ marginBottom: 14 }}>
             <table className="data-table">
               <thead>
@@ -650,15 +824,24 @@ export function SettingsView({
                     <td>{u.displayName}</td>
                     <td>{u.role === 'admin' ? ui.settings.roleAdmin : ui.settings.roleViewer}</td>
                     <td>
-                      {u.id !== currentUser.id && (
+                      <div className="toolbar-group">
                         <button
                           type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={() => handleDeleteUser(u)}
+                          className="btn btn-sm"
+                          onClick={() => startEditUser(u)}
                         >
-                          {ui.settings.deleteUser}
+                          {ui.settings.editUser}
                         </button>
-                      )}
+                        {u.id !== currentUser.id && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => handleDeleteUser(u)}
+                          >
+                            {ui.settings.deleteUser}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
