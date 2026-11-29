@@ -53,6 +53,8 @@ export interface UiStrings {
     openingSection: string;
     openingAuto: string;
     openingExplicit: string;
+    openingDefault: string;
+    resetOpeningAuto: string;
     saveOpening: string;
     openingVacation: string;
     openingOvertime: string;
@@ -264,7 +266,9 @@ const DE: UiStrings = {
   overview: {
     openingSection: 'Jahresanfangsbestände (Vorjahr)',
     openingAuto: 'Automatisch aus Vorjahr übernommen',
-    openingExplicit: 'Manuell hinterlegt',
+    openingExplicit: 'Manuell hinterlegt / fixiert',
+    openingDefault: 'Kein Vorjahr vorhanden (Standard 0)',
+    resetOpeningAuto: 'Wieder automatisch aus Vorjahr übernehmen',
     saveOpening: 'Überträge speichern',
     openingVacation: 'Urlaub Vorjahr (h)',
     openingOvertime: 'Überstunden Vorjahr (h)',
@@ -476,7 +480,9 @@ const EN: UiStrings = {
   overview: {
     openingSection: 'Opening Balances (Prior Year)',
     openingAuto: 'Automatically carried over from prior year',
-    openingExplicit: 'Manually configured',
+    openingExplicit: 'Manually configured / pinned',
+    openingDefault: 'No prior year data (default 0)',
+    resetOpeningAuto: 'Reset to automatic carry-over',
     saveOpening: 'Save Opening Balances',
     openingVacation: 'Prior Vacation (h)',
     openingOvertime: 'Prior Overtime (h)',

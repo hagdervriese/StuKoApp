@@ -737,6 +737,13 @@ export class StuKoDatabase {
     return opening;
   }
 
+  deleteOpeningBalances(employeeId: number, year: number): boolean {
+    const info = this.db
+      .prepare('DELETE FROM year_opening_balances WHERE employee_id = ? AND year = ?')
+      .run(employeeId, year);
+    return Number(info.changes) > 0;
+  }
+
   // --- Month Records & Daily Entries ---
 
   listMonthRecordsForYear(employeeId: number, year: number): MonthMetaRecord[] {
@@ -779,6 +786,24 @@ export class StuKoDatabase {
       .prepare('SELECT 1 FROM year_opening_balances WHERE employee_id = ? AND year = ? LIMIT 1')
       .get(employeeId, year);
     return Boolean(o);
+  }
+
+  getLatestYearWithDataBefore(employeeId: number, year: number): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(yr) AS max_year FROM (
+           SELECT year AS yr FROM month_records WHERE employee_id = ? AND year < ?
+           UNION ALL
+           SELECT CAST(substr(date, 1, 4) AS INTEGER) AS yr FROM daily_entries
+             WHERE employee_id = ? AND CAST(substr(date, 1, 4) AS INTEGER) < ?
+           UNION ALL
+           SELECT year AS yr FROM year_opening_balances WHERE employee_id = ? AND year < ?
+         )`,
+      )
+      .get(employeeId, year, employeeId, year, employeeId, year) as
+      | { max_year?: number | null }
+      | undefined;
+    return row?.max_year !== null && row?.max_year !== undefined ? Number(row.max_year) : null;
   }
 
   saveMonthData(

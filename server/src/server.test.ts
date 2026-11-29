@@ -643,6 +643,38 @@ describe('@stukoapp/server API integration', () => {
     expect(yr2025.json().openingSource).toBe('explicit');
     expect(yr2025.json().calculation.openingBalances.vacationHours).toBe(42.5);
     expect(yr2025.json().calculation.openingBalances.overtimeHours).toBe(18.25);
+
+    // Resetting explicit 2025 opening balances switches back to automatic carry-over from 2024
+    const resetRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/employees/${empId}/years/2025/opening`,
+      headers: { cookie },
+    });
+    expect(resetRes.statusCode).toBe(200);
+
+    const yr2025Auto = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${empId}/years/2025`,
+      headers: { cookie },
+    });
+    expect(yr2025Auto.json().openingSource).toBe('carried_over');
+    expect(yr2025Auto.json().calculation.openingBalances.overtimeHours).toBeCloseTo(
+      yr2024.json().calculation.closingOvertimeHours,
+      2,
+    );
+
+    // Skipping an empty intermediate year (2025 has no rows) still carries over from 2024 into 2026!
+    const yr2026 = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${empId}/years/2026`,
+      headers: { cookie },
+    });
+    expect(yr2026.statusCode).toBe(200);
+    expect(yr2026.json().openingSource).toBe('carried_over');
+    expect(yr2026.json().calculation.openingBalances.overtimeHours).toBeCloseTo(
+      yr2024.json().calculation.closingOvertimeHours,
+      2,
+    );
   });
 
   it('toggles Windows and Linux autostart entries cleanly via API without touching host files', async () => {

@@ -25,6 +25,7 @@ interface EmployeesViewProps {
   onChangeYear: (y: number) => void;
   onChangeMonth: (m: number) => void;
   onRefresh: () => Promise<void>;
+  onSelectEmployee: (id: number) => void;
   onOpenTimesheet: (id: number) => void;
   onOpenOverview: (id: number) => void;
   currency: string;
@@ -41,6 +42,7 @@ export function EmployeesView({
   onChangeYear,
   onChangeMonth,
   onRefresh,
+  onSelectEmployee,
   onOpenTimesheet,
   onOpenOverview,
   currency,
@@ -331,9 +333,10 @@ export function EmployeesView({
             currency={currency}
             locale={locale}
             onClose={() => setShowImport(false)}
-            onImported={async (importedYear) => {
+            onImported={async (importedYear, employeeId) => {
               setShowImport(false);
               setImportSuccess(true);
+              onSelectEmployee(employeeId);
               onChangeYear(importedYear);
               await onRefresh();
               await loadMonthStatus();

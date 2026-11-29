@@ -41,6 +41,7 @@ export function AnnualOverviewView({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const load = useCallback((empId: number, yr: number) => {
+    if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) return;
     api.getEmployeeYear(empId, yr).then((res) => {
       setData(res);
       setOpenVac(String(round2(res.calculation.openingBalances.vacationHours)));
@@ -52,8 +53,27 @@ export function AnnualOverviewView({
 
   useEffect(() => {
     if (!selectedEmployeeId) return;
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) return;
+    let cancelled = false;
+    api.getEmployeeYear(selectedEmployeeId, year).then((res) => {
+      if (cancelled) return;
+      setData(res);
+      setOpenVac(String(round2(res.calculation.openingBalances.vacationHours)));
+      setOpenOt(String(round2(res.calculation.openingBalances.overtimeHours)));
+      setOpenWage(String(round2(res.calculation.openingBalances.previousHourlyWage)));
+      setDirty(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEmployeeId, year]);
+
+  const handleResetOpeningToAuto = async () => {
+    if (!selectedEmployeeId) return;
+    await api.resetOpeningBalances(selectedEmployeeId, year);
+    setDirty(false);
     load(selectedEmployeeId, year);
-  }, [selectedEmployeeId, year, load]);
+  };
 
   const handleSaveOpening = useCallback(async (): Promise<boolean> => {
     if (!selectedEmployeeId) return false;
@@ -133,10 +153,15 @@ export function AnnualOverviewView({
         <div className="card no-print">
           <h3>
             {ui.overview.openingSection}{' '}
-            <span className="badge badge-ok" style={{ marginLeft: 8 }}>
+            <span
+              className={`badge ${data.openingSource === 'default' ? 'badge-warn' : 'badge-ok'}`}
+              style={{ marginLeft: 8 }}
+            >
               {data.openingSource === 'carried_over'
                 ? ui.overview.openingAuto
-                : ui.overview.openingExplicit}
+                : data.openingSource === 'explicit'
+                  ? ui.overview.openingExplicit
+                  : ui.overview.openingDefault}
             </span>
           </h3>
           <div className="form-grid" style={{ alignItems: 'end' }}>
@@ -171,9 +196,20 @@ export function AnnualOverviewView({
               />
             </div>
             <div className="field">
-              <button className="btn btn-primary" onClick={handleSaveOpening}>
-                {ui.overview.saveOpening}
-              </button>
+              <div className="toolbar-group">
+                <button className="btn btn-primary" onClick={handleSaveOpening}>
+                  {ui.overview.saveOpening}
+                </button>
+                {data.openingSource === 'explicit' && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void handleResetOpeningToAuto()}
+                  >
+                    {ui.overview.resetOpeningAuto}
+                  </button>
+                )}
+              </div>
               {savedNotice && <span className="field-hint">{ui.timesheet.savedOk}</span>}
             </div>
           </div>

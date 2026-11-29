@@ -329,6 +329,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(opening),
     }),
+  resetOpeningBalances: (id: number, year: number) =>
+    request<{ ok: boolean }>(`/api/employees/${id}/years/${year}/opening`, {
+      method: 'DELETE',
+    }),
 
   getEmployeeYear: (id: number, year: number) =>
     request<EmployeeYearData>(`/api/employees/${id}/years/${year}`),

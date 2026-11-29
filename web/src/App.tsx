@@ -467,6 +467,7 @@ export function App() {
             onChangeYear={setYear}
             onChangeMonth={setMonth}
             onRefresh={loadAuthenticatedData}
+            onSelectEmployee={setSelectedEmpId}
             onOpenTimesheet={(empId) => {
               guardNavigation(() => {
                 setSelectedEmpId(empId);

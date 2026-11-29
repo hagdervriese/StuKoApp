@@ -731,6 +731,16 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     return { opening };
   });
 
+  app.delete('/api/employees/:id/years/:year/opening', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const params = req.params as { id: string; year: string };
+    const id = Number(params.id);
+    const year = Number(params.year);
+    if (!db.getEmployee(id)) return reply.code(404).send({ error: 'NOT_FOUND' });
+    db.deleteOpeningBalances(id, year);
+    return { ok: true };
+  });
+
   // --- Employee Year & Month Calculation / Saving ---
 
   app.get('/api/employees/:id/years/:year', async (req, reply) => {

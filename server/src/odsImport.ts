@@ -239,16 +239,87 @@ function getCell(grid: SheetGrid, row: number, col: number): RawCell | undefined
   return grid.get(row)?.get(col);
 }
 
-function getNumber(grid: SheetGrid, row: number, col: number, fallback = 0): number {
+function getOptionalNumber(grid: SheetGrid, row: number, col: number): number | null {
   const c = getCell(grid, row, col);
-  if (!c) return fallback;
-  if (c.value !== undefined) {
+  if (!c) return null;
+  if (c.value !== undefined && c.value.trim() !== '') {
     const n = Number(c.value);
     if (!Number.isNaN(n)) return n;
   }
   const normalized = c.text.replace(/[€\s.]/g, '').replace(',', '.');
+  if (!normalized) return null;
   const parsed = Number(normalized);
-  return Number.isNaN(parsed) ? fallback : parsed;
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function getNumber(grid: SheetGrid, row: number, col: number, fallback = 0): number {
+  return getOptionalNumber(grid, row, col) ?? fallback;
+}
+
+interface OverviewRowMap {
+  sollRow: number;
+  vacOpeningRow: number;
+  vacClosingRow: number;
+  otOpeningRow: number;
+  otClosingRow: number;
+  standardPayoutRow: number;
+  wageRow: number;
+  workdaysRow: number;
+}
+
+function findOverviewRows(overview: SheetGrid): OverviewRowMap {
+  let sollRow: number | null = null;
+  let vacStartRow: number | null = null;
+  let otStartRow: number | null = null;
+  let vacOpeningRow: number | null = null;
+  let vacClosingRow: number | null = null;
+  let otOpeningRow: number | null = null;
+  let otClosingRow: number | null = null;
+  let standardPayoutRow: number | null = null;
+  let wageRow: number | null = null;
+  let workdaysRow: number | null = null;
+
+  for (let r = 2; r <= 55; r++) {
+    const label = (getCell(overview, r, 0)?.text ?? '').toLowerCase();
+    if (!label) continue;
+    if (sollRow === null && label.includes('sollstunden')) sollRow = r;
+    if (vacStartRow === null && label.includes('urlaubskonto')) vacStartRow = r;
+    if (otStartRow === null && (label.includes('überstundenkonto') || label.includes('ueberstundenkonto'))) {
+      otStartRow = r;
+    }
+    if (standardPayoutRow === null && label.includes('regel auszahlung')) standardPayoutRow = r;
+    if (wageRow === null && label.includes('stundenlohn')) wageRow = r;
+    if (workdaysRow === null && label.includes('arbeitstage pro monat')) workdaysRow = r;
+  }
+
+  if (vacStartRow !== null) {
+    const end = otStartRow ?? vacStartRow + 10;
+    for (let r = vacStartRow + 1; r < end; r++) {
+      const label = (getCell(overview, r, 0)?.text ?? '').toLowerCase();
+      if (vacOpeningRow === null && label.includes('vormonat')) vacOpeningRow = r;
+      if (vacClosingRow === null && label.includes('gesamt')) vacClosingRow = r;
+    }
+  }
+
+  if (otStartRow !== null) {
+    const end = Math.min(55, otStartRow + 10);
+    for (let r = otStartRow + 1; r <= end; r++) {
+      const label = (getCell(overview, r, 0)?.text ?? '').toLowerCase();
+      if (otOpeningRow === null && label.includes('vormonat')) otOpeningRow = r;
+      if (otClosingRow === null && label.includes('gesamt')) otClosingRow = r;
+    }
+  }
+
+  return {
+    sollRow: sollRow ?? 4,
+    vacOpeningRow: vacOpeningRow ?? 14,
+    vacClosingRow: vacClosingRow ?? 19,
+    otOpeningRow: otOpeningRow ?? 23,
+    otClosingRow: otClosingRow ?? 28,
+    standardPayoutRow: standardPayoutRow ?? 30,
+    wageRow: wageRow ?? 38,
+    workdaysRow: workdaysRow ?? 45,
+  };
 }
 
 function parseIsoTimeToMinutes(raw?: string): number | null {
@@ -407,11 +478,17 @@ export async function parseStuKoOds(
   const { lastName, firstName } = splitEmployeeName(rawName);
   const templateVersion = (getCell(overview, 1, 15)?.text ?? '').trim() || 'V24';
 
-  const standardPayout = getNumber(overview, 30, 1, getNumber(overview, 4, 1, 160));
+  const rows = findOverviewRows(overview);
+  const standardPayout = getNumber(
+    overview,
+    rows.standardPayoutRow,
+    1,
+    getNumber(overview, rows.sollRow, 1, 160),
+  );
   const openingBalances: YearOpeningBalances = {
-    vacationHours: round2(getNumber(overview, 14, 1, 0)),
-    overtimeHours: round2(getNumber(overview, 23, 1, 0)),
-    previousHourlyWage: round2(getNumber(overview, 38, 1, 0)),
+    vacationHours: round2(getNumber(overview, rows.vacOpeningRow, 1, 0)),
+    overtimeHours: round2(getNumber(overview, rows.otOpeningRow, 1, 0)),
+    previousHourlyWage: round2(getNumber(overview, rows.wageRow, 1, 0)),
   };
 
   // Extract monthly contract parameters (Jan..Dec -> cols 2..13) and deduplicate into history
@@ -420,9 +497,13 @@ export async function parseStuKoOds(
 
   for (let m = 1; m <= 12; m++) {
     const col = m + 1; // C=2 for Jan .. N=13 for Dec
-    const targetHours = round2(getNumber(overview, 4, col, getNumber(overview, 4, 1, 160)));
-    const workdaysPerMonth = round2(getNumber(overview, 45, col, 20)) || 20;
-    const hourlyWage = round2(getNumber(overview, 38, col, openingBalances.previousHourlyWage));
+    const targetHours = round2(
+      getNumber(overview, rows.sollRow, col, getNumber(overview, rows.sollRow, 1, 160)),
+    );
+    const workdaysPerMonth = round2(getNumber(overview, rows.workdaysRow, col, 20)) || 20;
+    const hourlyWage = round2(
+      getNumber(overview, rows.wageRow, col, openingBalances.previousHourlyWage),
+    );
     const terms: MonthlyContractTerms = {
       targetHours,
       workdaysPerMonth,
@@ -451,14 +532,12 @@ export async function parseStuKoOds(
     effectiveFrom: `${year + 1}-01`,
   };
 
-  const calcClosingVacation = round2(getNumber(overview, 19, 14, getNumber(overview, 19, 13, 0)));
-  const calcClosingOvertime = round2(getNumber(overview, 28, 14, getNumber(overview, 28, 13, 0)));
-  const calcClosingBalances = {
-    vacationHours: calcClosingVacation,
-    overtimeHours: calcClosingOvertime,
-    totalHours: round2(calcClosingVacation + calcClosingOvertime),
-    decemberHourlyWage: decContract.hourlyWage,
-  };
+  const rawCalcClosingVacation =
+    getOptionalNumber(overview, rows.vacClosingRow, 14) ??
+    getOptionalNumber(overview, rows.vacClosingRow, 13);
+  const rawCalcClosingOvertime =
+    getOptionalNumber(overview, rows.otClosingRow, 14) ??
+    getOptionalNumber(overview, rows.otClosingRow, 13);
 
   // Parse all 12 monthly sheets
   const warnings: OdsImportWarning[] = [];
@@ -579,6 +658,18 @@ export async function parseStuKoOds(
     overtimeHours: round2(recalculated.closingOvertimeHours),
     totalHours: round2(recalculated.closingTotalHours),
   };
+
+  // Use Calc's cached closing values when present; if a sheet omitted cached formula values,
+  // fall back to recalculated closing balances so year+1 is never pinned to 0 by mistake.
+  const calcClosingVacation = round2(rawCalcClosingVacation ?? recalculatedBalances.vacationHours);
+  const calcClosingOvertime = round2(rawCalcClosingOvertime ?? recalculatedBalances.overtimeHours);
+  const calcClosingBalances = {
+    vacationHours: calcClosingVacation,
+    overtimeHours: calcClosingOvertime,
+    totalHours: round2(calcClosingVacation + calcClosingOvertime),
+    decemberHourlyWage: decContract.hourlyWage,
+  };
+
   const balanceDifferenceHours = round2(
     recalculatedBalances.totalHours - calcClosingBalances.totalHours,
   );

@@ -7,7 +7,7 @@ import { getUiStrings } from '../uiText.js';
 interface OdsImportPanelProps {
   currency: string;
   locale: Locale;
-  onImported: (importedYear: number) => Promise<void>;
+  onImported: (importedYear: number, employeeId: number) => Promise<void>;
   onClose: () => void;
 }
 
@@ -111,7 +111,7 @@ export function OdsImportPanel({
         lockImportedMonths: lockMonths,
         pinCalcClosingForNextYear: pinClosing,
       });
-      await onImported(res.importedYear);
+      await onImported(res.importedYear, res.employeeId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

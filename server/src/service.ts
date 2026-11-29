@@ -180,21 +180,24 @@ export class StuKoService {
       return { opening: explicit, source: 'explicit' };
     }
 
-    // Automatically carry over from previous year if data exists (max 5 years recursion)
-    if (depth < 5 && this.db.hasAnyDataForYear(employeeId, year - 1)) {
-      const prevYear = this.computeEmployeeYearInternal(employeeId, year - 1, depth + 1);
-      if (prevYear) {
-        const dec = prevYear.calculation.months[11];
-        return {
-          opening: {
-            vacationHours: prevYear.calculation.closingVacationHours,
-            overtimeHours: prevYear.calculation.closingOvertimeHours,
-            previousHourlyWage: dec
-              ? dec.contract.hourlyWage
-              : prevYear.openingBalances.previousHourlyWage,
-          },
-          source: 'carried_over',
-        };
+    // Automatically carry over from the latest earlier year that has data (up to 5 years back)
+    if (depth < 5) {
+      const latestPrevYear = this.db.getLatestYearWithDataBefore(employeeId, year);
+      if (latestPrevYear !== null && year - latestPrevYear <= 5) {
+        const prevYear = this.computeEmployeeYearInternal(employeeId, latestPrevYear, depth + 1);
+        if (prevYear) {
+          const dec = prevYear.calculation.months[11];
+          return {
+            opening: {
+              vacationHours: prevYear.calculation.closingVacationHours,
+              overtimeHours: prevYear.calculation.closingOvertimeHours,
+              previousHourlyWage: dec
+                ? dec.contract.hourlyWage
+                : prevYear.openingBalances.previousHourlyWage,
+            },
+            source: 'carried_over',
+          };
+        }
       }
     }
 
