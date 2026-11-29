@@ -38,6 +38,12 @@ jobs:
           Copy-Item $nodeExe "$stage/runtime/node.exe"
 
           Copy-Item package.json "$stage/"
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $ver = $env:GITHUB_REF.Substring(11)
+            $pkg = Get-Content "$stage/package.json" -Raw | ConvertFrom-Json
+            $pkg.version = $ver
+            $pkg | ConvertTo-Json -Depth 10 | Set-Content "$stage/package.json" -Encoding UTF8
+          }
           Copy-Item LICENSE "$stage/"
           Copy-Item -Recurse node_modules "$stage/node_modules"
           New-Item -ItemType Directory -Force -Path "$stage/packages/core", "$stage/packages/i18n", "$stage/server", "$stage/web" | Out-Null
@@ -86,6 +92,10 @@ jobs:
           chmod +x "$stage/runtime/node"
 
           cp package.json LICENSE "$stage/"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            ver="${GITHUB_REF#refs/tags/v}"
+            node -e "const fs=require('fs'),p='$stage/package.json',d=JSON.parse(fs.readFileSync(p,'utf8'));d.version='$ver';fs.writeFileSync(p,JSON.stringify(d,null,2)+'\n');"
+          fi
           cp -r node_modules "$stage/node_modules"
           cp packages/core/package.json "$stage/packages/core/"
           cp -r packages/core/dist "$stage/packages/core/dist"

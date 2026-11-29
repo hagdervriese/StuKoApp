@@ -7,7 +7,14 @@ import {
   type Locale,
 } from '@stukoapp/core';
 import { getTranslations } from '@stukoapp/i18n';
-import { api, ApiError, type AutostartStatus, type UserInfo } from '../api.js';
+import {
+  api,
+  ApiError,
+  type AutostartStatus,
+  type UpdateApplyResult,
+  type UpdateCheckResult,
+  type UserInfo,
+} from '../api.js';
 import { buildTopbarStyle } from '../App.js';
 import { getUiStrings } from '../uiText.js';
 import type { DirtyController } from './UnsavedChangesModal.js';
@@ -21,6 +28,7 @@ interface SettingsViewProps {
   lanUrls: string[];
   aliasUrl: string;
   mdnsActive: boolean;
+  appVersion: string;
   currentUser: UserInfo;
   locale: Locale;
   onDirtyStateChange: (controller: DirtyController) => void;
@@ -55,6 +63,7 @@ export function SettingsView({
   lanUrls,
   aliasUrl,
   mdnsActive,
+  appVersion,
   currentUser,
   locale,
   onDirtyStateChange,
@@ -78,6 +87,13 @@ export function SettingsView({
   const [autostart, setAutostart] = useState<AutostartStatus | null>(null);
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [autostartErr, setAutostartErr] = useState<string | null>(null);
+
+  // Software update state
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateResult, setUpdateResult] = useState<UpdateApplyResult | null>(null);
+  const [updateErr, setUpdateErr] = useState<string | null>(null);
 
   // Backup restore state
   const [backups, setBackups] = useState<
@@ -131,6 +147,40 @@ export function SettingsView({
       setAutostartErr(err instanceof Error ? err.message : String(err));
     } finally {
       setAutostartBusy(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setUpdateChecking(true);
+    setUpdateErr(null);
+    setUpdateResult(null);
+    try {
+      const res = await api.checkUpdate();
+      setUpdateInfo(res);
+    } catch {
+      setUpdateErr(ui.settings.updateCheckFailed);
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    if (!updateInfo?.latestVersion) return;
+    const confirmed = window.confirm(
+      ui.settings.updateInstallConfirm.replace('{latest}', updateInfo.latestVersion),
+    );
+    if (!confirmed) return;
+    setUpdateInstalling(true);
+    setUpdateErr(null);
+    try {
+      const res = await api.applyUpdate();
+      setUpdateResult(res);
+      const refreshedBackups = await api.listBackups();
+      setBackups(refreshedBackups.backups);
+    } catch (err) {
+      setUpdateErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUpdateInstalling(false);
     }
   };
 
@@ -631,6 +681,86 @@ export function SettingsView({
                 )}
               </span>
             </label>
+          </div>
+        )}
+
+        {/* Software Update via GitHub */}
+        {isAdmin && (
+          <div style={{ marginTop: 16 }}>
+            <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '0 0 14px' }} />
+            <div className="toolbar" style={{ marginBottom: 8 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>{ui.settings.updateTitle}</h3>
+                <div className="field-hint">
+                  {ui.settings.updateInstalledLabel}: <strong>v{appVersion}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={updateChecking || updateInstalling}
+                onClick={() => void handleCheckUpdate()}
+              >
+                {updateChecking ? ui.settings.updateChecking : ui.settings.updateCheckBtn}
+              </button>
+            </div>
+
+            {updateErr && <div className="alert alert-error">{updateErr}</div>}
+
+            {updateResult && (
+              <div className="alert alert-success">
+                {ui.settings.updateInstalledSuccess.replace('{version}', updateResult.updatedTo)}
+                {updateResult.preUpdateBackup && (
+                  <div className="field-hint" style={{ marginTop: 4 }}>
+                    Backup: <code>{updateResult.preUpdateBackup}</code>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {updateInfo && !updateResult && (
+              updateInfo.updateAvailable && updateInfo.latestVersion ? (
+                <div className="alert alert-info">
+                  <div style={{ marginBottom: 8 }}>
+                    <strong>
+                      {ui.settings.updateAvailable
+                        .replace('{latest}', updateInfo.latestVersion)
+                        .replace('{current}', updateInfo.currentVersion)}
+                    </strong>
+                    {updateInfo.releaseUrl && (
+                      <>
+                        {' · '}
+                        <a href={updateInfo.releaseUrl} target="_blank" rel="noreferrer">
+                          {ui.settings.updateViewRelease}
+                        </a>
+                      </>
+                    )}
+                  </div>
+                  {updateInfo.canAutoUpdate ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={updateInstalling}
+                      onClick={() => void handleApplyUpdate()}
+                    >
+                      {updateInstalling
+                        ? ui.settings.updateInstalling
+                        : ui.settings.updateInstallBtn}
+                    </button>
+                  ) : (
+                    <div className="field-hint">
+                      {updateInfo.installKind === 'git'
+                        ? ui.settings.updateGitHint
+                        : ui.settings.updateDockerHint}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="alert alert-success">
+                  {ui.settings.updateUpToDate.replace('{version}', updateInfo.currentVersion)}
+                </div>
+              )
+            )}
           </div>
         )}
         {isAdmin && (

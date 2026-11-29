@@ -507,6 +507,7 @@ export function App() {
             lanUrls={status.lanUrls}
             aliasUrl={status.aliasUrl}
             mdnsActive={status.mdnsActive}
+            appVersion={status.version}
             currentUser={status.user}
             locale={locale}
             onDirtyStateChange={registerDirty}

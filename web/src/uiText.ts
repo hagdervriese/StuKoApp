@@ -150,6 +150,20 @@ export interface UiStrings {
     autostartActiveBadge: string;
     autostartInactiveBadge: string;
     autostartPathLabel: string;
+    updateTitle: string;
+    updateInstalledLabel: string;
+    updateCheckBtn: string;
+    updateChecking: string;
+    updateUpToDate: string;
+    updateAvailable: string;
+    updateInstallBtn: string;
+    updateInstalling: string;
+    updateInstallConfirm: string;
+    updateInstalledSuccess: string;
+    updateGitHint: string;
+    updateDockerHint: string;
+    updateViewRelease: string;
+    updateCheckFailed: string;
     downloadBackup: string;
     backupHint: string;
     restoreTitle: string;
@@ -348,6 +362,20 @@ const DE: UiStrings = {
     autostartActiveBadge: 'Autostart aktiv',
     autostartInactiveBadge: 'Autostart aus',
     autostartPathLabel: 'Eintrag',
+    updateTitle: 'Software-Update (GitHub)',
+    updateInstalledLabel: 'Installierte Version',
+    updateCheckBtn: 'Nach Updates suchen',
+    updateChecking: 'Suche auf GitHub…',
+    updateUpToDate: 'StuKoApp ist auf dem neuesten Stand (v{version}).',
+    updateAvailable: 'Neue Version v{latest} verfügbar (installiert: v{current}).',
+    updateInstallBtn: 'Update herunterladen & installieren',
+    updateInstalling: 'Lade Update herunter und aktualisiere Dateien…',
+    updateInstallConfirm: 'Update auf v{latest} jetzt herunterladen und installieren? Vorher wird automatisch eine Datenbanksicherung in „backups“ angelegt.',
+    updateInstalledSuccess: 'Update auf v{version} erfolgreich auf die Festplatte übertragen! Bitte den Server bzw. PC einmal neu starten (oder unter Linux: „systemctl --user restart stukoapp.service“), damit die neue Version aktiv wird.',
+    updateGitHint: 'Git-Entwicklungsordner erkannt – hier bitte manuell per „git pull && npm run build“ aktualisieren.',
+    updateDockerHint: 'Docker-Container erkannt – bitte per „docker compose pull && docker compose up -d“ aktualisieren.',
+    updateViewRelease: 'Änderungen auf GitHub ansehen',
+    updateCheckFailed: 'Update-Prüfung fehlgeschlagen (keine Internetverbindung oder GitHub nicht erreichbar).',
     downloadBackup: 'Datenbank-Backup herunterladen (.db)',
     backupHint: 'Zusätzlich legt StuKoApp beim Start automatisch tägliche Sicherungen im Ordner „backups“ an.',
     restoreTitle: 'Backup wiederherstellen',
@@ -546,6 +574,20 @@ const EN: UiStrings = {
     autostartActiveBadge: 'Autostart active',
     autostartInactiveBadge: 'Autostart off',
     autostartPathLabel: 'Entry',
+    updateTitle: 'Software Update (GitHub)',
+    updateInstalledLabel: 'Installed Version',
+    updateCheckBtn: 'Check for Updates',
+    updateChecking: 'Checking GitHub…',
+    updateUpToDate: 'StuKoApp is up to date (v{version}).',
+    updateAvailable: 'New version v{latest} available (installed: v{current}).',
+    updateInstallBtn: 'Download & Install Update',
+    updateInstalling: 'Downloading update and updating files on disk…',
+    updateInstallConfirm: 'Download and install v{latest} now? A safety database backup will be saved in "backups" first.',
+    updateInstalledSuccess: 'Update to v{version} installed on disk! Please restart the server/PC once (or on Linux: "systemctl --user restart stukoapp.service") to activate the new version.',
+    updateGitHint: 'Git development folder detected – update manually via "git pull && npm run build".',
+    updateDockerHint: 'Docker container detected – update via "docker compose pull && docker compose up -d".',
+    updateViewRelease: 'View release notes on GitHub',
+    updateCheckFailed: 'Update check failed (no internet connection or GitHub unreachable).',
     downloadBackup: 'Download Database Backup (.db)',
     backupHint: 'StuKoApp also creates automatic daily backups in the "backups" folder on startup.',
     restoreTitle: 'Restore Backup',

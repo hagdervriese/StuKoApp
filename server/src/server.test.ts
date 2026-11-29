@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,6 +6,8 @@ import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, type StuKoAppContext } from './app.js';
 import { AutostartManager } from './autostart.js';
+import { StuKoDatabase } from './db.js';
+import { applyGitHubUpdate, checkForGitHubUpdate, compareSemver } from './updater.js';
 
 let ctx: StuKoAppContext | null = null;
 
@@ -847,5 +850,99 @@ describe('@stukoapp/server API integration', () => {
     });
     expect(yrUpdated.json().calculation.months[0].contract.hourlyWage).toBe(14.5);
     expect(yrUpdated.json().calculation.months[6].contract.hourlyWage).toBe(15.5);
+  });
+
+  it('checks GitHub releases and safely updates portable files on disk without touching data/', async () => {
+    expect(compareSemver('0.2.0', '0.1.3')).toBeGreaterThan(0);
+    expect(compareSemver('v0.1.3', '0.1.3')).toBe(0);
+    expect(compareSemver('0.1.2', '0.1.3')).toBeLessThan(0);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stukoapp-updater-test-'));
+    const installDir = path.join(tmpDir, 'install');
+    const stageDir = path.join(tmpDir, 'stage');
+    const archivePath = path.join(tmpDir, 'StuKoApp-Linux-x64.tar.gz');
+
+    try {
+      // Simulate existing portable installation (v0.1.2) with live SQLite DB
+      fs.mkdirSync(path.join(installDir, 'server', 'dist'), { recursive: true });
+      fs.mkdirSync(path.join(installDir, 'web', 'dist'), { recursive: true });
+      fs.writeFileSync(path.join(installDir, 'package.json'), JSON.stringify({ version: '0.1.2' }));
+      fs.writeFileSync(path.join(installDir, 'server', 'dist', 'main.js'), '// old server');
+      fs.writeFileSync(path.join(installDir, 'web', 'dist', 'index.html'), 'old ui');
+
+      const dbPath = path.join(installDir, 'data', 'stukoapp.db');
+      const backupsDir = path.join(installDir, 'backups');
+      const db = new StuKoDatabase(dbPath);
+      db.updateSettings({ ...db.getSettings(), companyName: 'Bleibt Erhalten GmbH' });
+
+      // Build a real tar.gz representing release v0.2.0
+      fs.mkdirSync(path.join(stageDir, 'StuKoApp', 'server', 'dist'), { recursive: true });
+      fs.mkdirSync(path.join(stageDir, 'StuKoApp', 'web', 'dist'), { recursive: true });
+      fs.writeFileSync(
+        path.join(stageDir, 'StuKoApp', 'package.json'),
+        JSON.stringify({ version: '0.2.0' }),
+      );
+      fs.writeFileSync(path.join(stageDir, 'StuKoApp', 'server', 'dist', 'main.js'), '// new v0.2.0');
+      fs.writeFileSync(path.join(stageDir, 'StuKoApp', 'web', 'dist', 'index.html'), 'new v0.2.0 ui');
+      execFileSync('tar', ['-czf', archivePath, '-C', stageDir, 'StuKoApp']);
+      const tarBytes = fs.readFileSync(archivePath);
+
+      const mockFetch = (async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes('/releases/latest')) {
+          return new Response(
+            JSON.stringify({
+              tag_name: 'v0.2.0',
+              html_url: 'https://github.com/hagdervriese/StuKoApp/releases/tag/v0.2.0',
+              body: 'Release notes',
+              assets: [
+                {
+                  name: 'StuKoApp-Linux-x64.tar.gz',
+                  browser_download_url:
+                    'https://github.com/hagdervriese/StuKoApp/releases/download/v0.2.0/StuKoApp-Linux-x64.tar.gz',
+                  size: tarBytes.length,
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(tarBytes, { status: 200 });
+      }) as unknown as typeof fetch;
+
+      const check = await checkForGitHubUpdate({
+        rootDir: installDir,
+        currentVersion: '0.1.2',
+        platform: 'linux',
+        fetchImpl: mockFetch,
+      });
+      expect(check.updateAvailable).toBe(true);
+      expect(check.canAutoUpdate).toBe(true);
+      expect(check.latestVersion).toBe('0.2.0');
+
+      const applied = await applyGitHubUpdate({
+        rootDir: installDir,
+        backupsDir,
+        db,
+        currentVersion: '0.1.2',
+        platform: 'linux',
+        fetchImpl: mockFetch,
+      });
+      expect(applied.ok).toBe(true);
+      expect(applied.updatedTo).toBe('0.2.0');
+      expect(applied.preUpdateBackup).toMatch(/^stukoapp-before-update-v0\.2\.0-/);
+
+      // Verify disk files updated AND live database data completely untouched
+      expect(JSON.parse(fs.readFileSync(path.join(installDir, 'package.json'), 'utf8')).version).toBe(
+        '0.2.0',
+      );
+      expect(fs.readFileSync(path.join(installDir, 'web', 'dist', 'index.html'), 'utf8')).toBe(
+        'new v0.2.0 ui',
+      );
+      expect(db.getSettings().companyName).toBe('Bleibt Erhalten GmbH');
+      db.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

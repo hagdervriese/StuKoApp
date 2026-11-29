@@ -150,6 +150,28 @@ export interface AutostartStatus {
   targetPath: string | null;
 }
 
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string | null;
+  latestTag: string | null;
+  releaseUrl: string | null;
+  releaseNotes: string | null;
+  assetName: string | null;
+  assetDownloadUrl: string | null;
+  assetSizeBytes: number | null;
+  updateAvailable: boolean;
+  installKind: 'portable' | 'git' | 'docker';
+  canAutoUpdate: boolean;
+}
+
+export interface UpdateApplyResult {
+  ok: true;
+  updatedFrom: string;
+  updatedTo: string;
+  preUpdateBackup: string | null;
+  filesUpdated: boolean;
+}
+
 export interface BatchStatementData {
   year: number;
   month: number;
@@ -369,6 +391,12 @@ export const api = {
     request<AutostartStatus>('/api/system/autostart', {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
+    }),
+  checkUpdate: () => request<UpdateCheckResult>('/api/system/update-check'),
+  applyUpdate: () =>
+    request<UpdateApplyResult>('/api/system/update-apply', {
+      method: 'POST',
+      body: '{}',
     }),
 
   listWageGroups: () => request<{ wageGroups: WageGroupItem[] }>('/api/wage-groups'),

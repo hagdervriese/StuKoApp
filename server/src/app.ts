@@ -19,9 +19,9 @@ import { buildPayrollCsv, buildPayrollExcelBuffer } from './export.js';
 import { MdnsAliasAdvertiser, sanitizeNetworkAlias } from './mdns.js';
 import { parseStuKoOds } from './odsImport.js';
 import { StuKoService, resolveContractForMonth } from './service.js';
+import { applyGitHubUpdate, checkForGitHubUpdate, readAppVersion } from './updater.js';
 
 const SESSION_COOKIE = 'stukoapp_session';
-export const APP_VERSION = '0.1.0';
 
 export interface CreateAppOptions {
   dbPath: string;
@@ -63,6 +63,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
   const db = new StuKoDatabase(options.dbPath);
   const service = new StuKoService(db);
   const port = options.port ?? 8080;
+  const appVersion = readAppVersion(options.rootDir);
   const mdns = new MdnsAliasAdvertiser();
   const autostart =
     options.autostartManager ??
@@ -125,7 +126,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     const alias = sanitizeNetworkAlias(settings.networkAlias ?? '');
     const portSuffix = port === 80 ? '' : `:${port}`;
     return {
-      version: APP_VERSION,
+      version: appVersion,
       needsSetup: db.countUsers() === 0,
       user: req.currentUser,
       companyName: settings.companyName,
@@ -451,6 +452,41 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       return reply
         .code(500)
         .send({ error: err instanceof Error ? err.message : 'AUTOSTART_FAILED' });
+    }
+  });
+
+  // --- GitHub Software Update Check & 1-Click Install ---
+
+  app.get('/api/system/update-check', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    try {
+      return await checkForGitHubUpdate({
+        rootDir: options.rootDir,
+        currentVersion: appVersion,
+      });
+    } catch (err) {
+      return reply
+        .code(502)
+        .send({ error: err instanceof Error ? err.message : 'UPDATE_CHECK_FAILED' });
+    }
+  });
+
+  app.post('/api/system/update-apply', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    if (!options.rootDir) {
+      return reply.code(400).send({ error: 'AUTO_UPDATE_NOT_CONFIGURED' });
+    }
+    try {
+      return await applyGitHubUpdate({
+        rootDir: options.rootDir,
+        backupsDir: options.backupsDir,
+        db,
+        currentVersion: appVersion,
+      });
+    } catch (err) {
+      return reply
+        .code(400)
+        .send({ error: err instanceof Error ? err.message : 'UPDATE_APPLY_FAILED' });
     }
   });
 
