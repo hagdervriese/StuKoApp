@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp, getLanUrls } from './app.js';
@@ -10,7 +11,20 @@ const host = process.env.HOST ?? '0.0.0.0';
 const dataDir = process.env.DATA_DIR ?? path.join(rootDir, 'data');
 const backupsDir = process.env.BACKUPS_DIR ?? path.join(rootDir, 'backups');
 const dbPath = path.join(dataDir, 'stukoapp.db');
+const pidPath = path.join(dataDir, 'stukoapp.pid');
 const webDistDir = process.env.WEB_DIST_DIR ?? path.join(rootDir, 'web', 'dist');
+
+function removeOwnPidFile(): void {
+  try {
+    if (!fs.existsSync(pidPath)) return;
+    const content = fs.readFileSync(pidPath, 'utf8').trim();
+    if (Number(content) === process.pid) {
+      fs.unlinkSync(pidPath);
+    }
+  } catch {
+    // ignore cleanup errors on exit
+  }
+}
 
 const { app, db } = await createApp({
   dbPath,
@@ -42,6 +56,33 @@ try {
   }
   throw err;
 }
+
+fs.mkdirSync(dataDir, { recursive: true });
+fs.writeFileSync(pidPath, `${process.pid}\n`, 'utf8');
+process.on('exit', removeOwnPidFile);
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\nStuKoApp wird beendet (${signal}) / Shutting down StuKoApp (${signal})...`);
+  removeOwnPidFile();
+  const forceExit = setTimeout(() => process.exit(0), 1500);
+  forceExit.unref();
+  try {
+    await app.close();
+  } catch {
+    // ignore close errors during shutdown
+  }
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
 
 const alias = db.getSettings().networkAlias;
 console.log('');

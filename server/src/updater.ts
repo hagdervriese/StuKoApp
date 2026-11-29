@@ -293,6 +293,8 @@ export async function applyGitHubUpdate(options: {
       'ANLEITUNG.md',
       'StuKoApp-starten.bat',
       'StuKoApp-starten.sh',
+      'StuKoApp-stoppen.bat',
+      'StuKoApp-stoppen.sh',
     ];
     for (const file of filesToUpdate) {
       const src = path.join(candidateRoot, file);

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, type StuKoAppContext } from './app.js';
 import { AutostartManager } from './autostart.js';
 import { StuKoDatabase } from './db.js';
+import { stopStuKoApp } from './stop.js';
 import { applyGitHubUpdate, checkForGitHubUpdate, compareSemver } from './updater.js';
 
 let ctx: StuKoAppContext | null = null;
@@ -942,6 +943,49 @@ describe('@stukoapp/server API integration', () => {
       expect(db.getSettings().companyName).toBe('Bleibt Erhalten GmbH');
       db.close();
     } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops a running process via PID file and cleans up stukoapp.pid', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stukoapp-stop-test-'));
+    const dataDir = path.join(tmpDir, 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10000);'], {
+      stdio: 'ignore',
+    });
+    try {
+      expect(child.pid).toBeTruthy();
+      const pidPath = path.join(dataDir, 'stukoapp.pid');
+      fs.writeFileSync(pidPath, `${child.pid}\n`, 'utf8');
+
+      const res = await stopStuKoApp({
+        rootDir: tmpDir,
+        dataDir,
+        checkSystemd: false,
+        allowProcessScanFallback: false,
+      });
+      expect(res.stopped).toBe(true);
+      expect(res.method).toBe('pidfile');
+      expect(res.stoppedPids).toEqual([child.pid]);
+      expect(fs.existsSync(pidPath)).toBe(false);
+
+      // Calling stop again when nothing is running returns stopped: false cleanly
+      const second = await stopStuKoApp({
+        rootDir: tmpDir,
+        dataDir,
+        checkSystemd: false,
+        allowProcessScanFallback: false,
+      });
+      expect(second.stopped).toBe(false);
+      expect(second.method).toBe('none');
+    } finally {
+      try {
+        if (child.pid) process.kill(child.pid, 'SIGKILL');
+      } catch {
+        // already terminated
+      }
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

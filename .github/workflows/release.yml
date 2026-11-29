@@ -55,6 +55,7 @@ jobs:
           Copy-Item -Recurse server/dist "$stage/server/dist"
           Copy-Item -Recurse web/dist "$stage/web/dist"
           Copy-Item scripts/StuKoApp-starten.bat "$stage/StuKoApp-starten.bat"
+          Copy-Item scripts/StuKoApp-stoppen.bat "$stage/StuKoApp-stoppen.bat"
           Copy-Item docs/INSTALLATION.md "$stage/ANLEITUNG.md"
 
           Compress-Archive -Path "$stage" -DestinationPath "StuKoApp-Windows-x64.zip" -Force
@@ -105,7 +106,8 @@ jobs:
           cp -r server/dist "$stage/server/dist"
           cp -r web/dist "$stage/web/dist"
           cp scripts/StuKoApp-starten.sh "$stage/StuKoApp-starten.sh"
-          chmod +x "$stage/StuKoApp-starten.sh"
+          cp scripts/StuKoApp-stoppen.sh "$stage/StuKoApp-stoppen.sh"
+          chmod +x "$stage/StuKoApp-starten.sh" "$stage/StuKoApp-stoppen.sh"
           cp docs/INSTALLATION.md "$stage/ANLEITUNG.md"
 
           # Verify bundled node runs cleanly inside staged directory
