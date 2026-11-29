@@ -1,0 +1,31 @@
+{
+  "name": "stukoapp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source multi-employee working-time & wage-hour account management (Stundenkonto-Verwaltung) for small businesses",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build:core && npm run build:server && npm run build:web",
+    "build:core": "tsc -b packages/core packages/i18n",
+    "build:server": "tsc -b server",
+    "build:web": "npm run build --workspace=web",
+    "dev:server": "npm run dev --workspace=server",
+    "dev:web": "npm run dev --workspace=web",
+    "start": "node server/dist/main.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -b --force && npm run typecheck --workspace=web"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

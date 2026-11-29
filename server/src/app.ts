@@ -1,0 +1,1064 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import {
+  calculateMonth,
+  type CompanySettings,
+  type DailyEntryInput,
+  type Locale,
+  type MonthlyContractTerms,
+  type YearOpeningBalances,
+} from '@stukoapp/core';
+import { generateSessionToken, hashPassword, sessionExpiryIso, verifyPassword } from './auth.js';
+import { AutostartManager } from './autostart.js';
+import { StuKoDatabase, type UserRecord, type UserRole } from './db.js';
+import { buildPayrollCsv, buildPayrollExcelBuffer } from './export.js';
+import { MdnsAliasAdvertiser, sanitizeNetworkAlias } from './mdns.js';
+import { parseStuKoOds } from './odsImport.js';
+import { StuKoService, resolveContractForMonth } from './service.js';
+
+const SESSION_COOKIE = 'stukoapp_session';
+export const APP_VERSION = '0.1.0';
+
+export interface CreateAppOptions {
+  dbPath: string;
+  backupsDir?: string;
+  webDistDir?: string;
+  rootDir?: string;
+  port?: number;
+  enableMdns?: boolean;
+  autostartManager?: AutostartManager;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    currentUser: UserRecord | null;
+  }
+}
+
+export function getLanUrls(port: number): string[] {
+  const urls: string[] = [];
+  const ifaces = os.networkInterfaces();
+  for (const entries of Object.values(ifaces)) {
+    if (!entries) continue;
+    for (const addr of entries) {
+      if (addr.family === 'IPv4' && !addr.internal) {
+        urls.push(`http://${addr.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
+export interface StuKoAppContext {
+  app: FastifyInstance;
+  db: StuKoDatabase;
+  service: StuKoService;
+}
+
+export async function createApp(options: CreateAppOptions): Promise<StuKoAppContext> {
+  const db = new StuKoDatabase(options.dbPath);
+  const service = new StuKoService(db);
+  const port = options.port ?? 8080;
+  const mdns = new MdnsAliasAdvertiser();
+  const autostart =
+    options.autostartManager ??
+    (options.rootDir ? new AutostartManager({ rootDir: options.rootDir, port }) : null);
+
+  const syncMdns = () => {
+    if (!options.enableMdns) return;
+    const s = db.getSettings();
+    mdns.updateAlias(s.networkAlias ?? '');
+  };
+  syncMdns();
+
+  if (options.backupsDir && options.dbPath !== ':memory:') {
+    try {
+      db.runDailyAutoBackup(options.backupsDir);
+    } catch {
+      // non-fatal startup backup failure
+    }
+  }
+
+  const app = Fastify({ logger: false, bodyLimit: 64 * 1024 * 1024 });
+  await app.register(cookie);
+
+  app.decorateRequest('currentUser', null);
+
+  app.addHook('onRequest', async (req) => {
+    const token = req.cookies[SESSION_COOKIE];
+    if (token) {
+      req.currentUser = db.getUserBySessionToken(token);
+    }
+  });
+
+  app.addHook('onClose', async () => {
+    mdns.stop();
+    db.close();
+  });
+
+  const requireAuth = (req: FastifyRequest, reply: FastifyReply): UserRecord | null => {
+    if (!req.currentUser) {
+      void reply.code(401).send({ error: 'UNAUTHORIZED' });
+      return null;
+    }
+    return req.currentUser;
+  };
+
+  const requireAdmin = (req: FastifyRequest, reply: FastifyReply): UserRecord | null => {
+    const user = requireAuth(req, reply);
+    if (!user) return null;
+    if (user.role !== 'admin') {
+      void reply.code(403).send({ error: 'FORBIDDEN' });
+      return null;
+    }
+    return user;
+  };
+
+  // --- Status & Setup ---
+
+  app.get('/api/status', async (req) => {
+    const settings = db.getSettings();
+    const alias = sanitizeNetworkAlias(settings.networkAlias ?? '');
+    const portSuffix = port === 80 ? '' : `:${port}`;
+    return {
+      version: APP_VERSION,
+      needsSetup: db.countUsers() === 0,
+      user: req.currentUser,
+      companyName: settings.companyName,
+      defaultLocale: settings.defaultLocale,
+      headerBgColor: settings.headerBgColor || '#182334',
+      headerBannerDataUrl: settings.headerBannerDataUrl ?? '',
+      networkAlias: alias,
+      aliasUrl: alias ? `http://${alias}.local${portSuffix}` : '',
+      mdnsActive: mdns.active,
+      lanUrls: req.currentUser ? getLanUrls(port) : [],
+    };
+  });
+
+  app.post('/api/setup', async (req, reply) => {
+    if (db.countUsers() > 0) {
+      return reply.code(409).send({ error: 'ALREADY_INITIALIZED' });
+    }
+    const body = req.body as {
+      companyName?: string;
+      defaultLocale?: Locale;
+      federalState?: CompanySettings['federalState'];
+      username?: string;
+      displayName?: string;
+      password?: string;
+      seedDemo?: boolean;
+      demoYear?: number;
+    };
+
+    const username = (body.username ?? '').trim();
+    const password = body.password ?? '';
+    if (username.length < 2 || password.length < 6) {
+      return reply.code(400).send({ error: 'INVALID_CREDENTIALS' });
+    }
+
+    const currentSettings = db.getSettings();
+    db.updateSettings({
+      ...currentSettings,
+      companyName: (body.companyName ?? '').trim() || 'Muster GmbH',
+      defaultLocale: body.defaultLocale === 'en' ? 'en' : 'de',
+      federalState: body.federalState ?? currentSettings.federalState,
+    });
+
+    const user = db.createUser(
+      username,
+      (body.displayName ?? '').trim() || username,
+      'admin',
+      hashPassword(password),
+    );
+
+    if (body.seedDemo) {
+      service.seedDemoData(body.demoYear ?? new Date().getFullYear());
+    }
+
+    const token = generateSessionToken();
+    db.createSession(token, user.id, sessionExpiryIso());
+    reply.setCookie(SESSION_COOKIE, token, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60,
+    });
+
+    return reply.code(201).send({ user, settings: db.getSettings() });
+  });
+
+  // --- Auth & Users ---
+
+  app.post('/api/auth/login', async (req, reply) => {
+    const body = req.body as { username?: string; password?: string };
+    const found = db.getUserWithHashByUsername(body.username ?? '');
+    if (!found || !verifyPassword(body.password ?? '', found.passwordHash)) {
+      return reply.code(401).send({ error: 'INVALID_LOGIN' });
+    }
+    const token = generateSessionToken();
+    db.createSession(token, found.id, sessionExpiryIso());
+    reply.setCookie(SESSION_COOKIE, token, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60,
+    });
+    const { passwordHash: _ignored, ...user } = found;
+    return { user };
+  });
+
+  app.post('/api/auth/logout', async (req, reply) => {
+    const token = req.cookies[SESSION_COOKIE];
+    if (token) {
+      db.deleteSession(token);
+    }
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  app.get('/api/users', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    return { users: db.listUsers() };
+  });
+
+  app.post('/api/users', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = req.body as {
+      username?: string;
+      displayName?: string;
+      role?: UserRole;
+      password?: string;
+    };
+    const username = (body.username ?? '').trim();
+    const password = body.password ?? '';
+    const role: UserRole = body.role === 'viewer' ? 'viewer' : 'admin';
+    if (username.length < 2 || password.length < 6) {
+      return reply.code(400).send({ error: 'INVALID_USER_DATA' });
+    }
+    try {
+      const user = db.createUser(
+        username,
+        (body.displayName ?? '').trim() || username,
+        role,
+        hashPassword(password),
+      );
+      return reply.code(201).send({ user });
+    } catch {
+      return reply.code(409).send({ error: 'USERNAME_EXISTS' });
+    }
+  });
+
+  app.delete('/api/users/:id', async (req, reply) => {
+    const admin = requireAdmin(req, reply);
+    if (!admin) return;
+    const id = Number((req.params as { id: string }).id);
+    if (id === admin.id) {
+      return reply.code(400).send({ error: 'CANNOT_DELETE_SELF' });
+    }
+    const deleted = db.deleteUser(id);
+    if (!deleted) return reply.code(404).send({ error: 'NOT_FOUND' });
+    return { ok: true };
+  });
+
+  // --- Settings ---
+
+  app.get('/api/settings', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    return { settings: db.getSettings() };
+  });
+
+  app.put('/api/settings', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = req.body as Partial<CompanySettings>;
+    const current = db.getSettings();
+
+    let headerBannerDataUrl = current.headerBannerDataUrl ?? '';
+    if (typeof body.headerBannerDataUrl === 'string') {
+      const trimmed = body.headerBannerDataUrl.trim();
+      if (trimmed === '') {
+        headerBannerDataUrl = '';
+      } else if (
+        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed) &&
+        trimmed.length <= 3 * 1024 * 1024
+      ) {
+        headerBannerDataUrl = trimmed;
+      } else {
+        return reply.code(400).send({ error: 'INVALID_BANNER_IMAGE' });
+      }
+    }
+
+    let headerBgColor = current.headerBgColor || '#182334';
+    if (typeof body.headerBgColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.headerBgColor)) {
+      headerBgColor = body.headerBgColor;
+    }
+
+    const networkAlias =
+      typeof body.networkAlias === 'string'
+        ? sanitizeNetworkAlias(body.networkAlias)
+        : (current.networkAlias ?? '');
+
+    const updated = db.updateSettings({
+      ...current,
+      ...body,
+      defaultLocale: body.defaultLocale === 'en' ? 'en' : body.defaultLocale === 'de' ? 'de' : current.defaultLocale,
+      nightBonusPercent: Number(body.nightBonusPercent ?? current.nightBonusPercent),
+      nightWindowStartMinutes: Number(body.nightWindowStartMinutes ?? current.nightWindowStartMinutes),
+      nightWindowEndMinutes: Number(body.nightWindowEndMinutes ?? current.nightWindowEndMinutes),
+      holidayBonusPercent: Number(body.holidayBonusPercent ?? current.holidayBonusPercent),
+      aprilVacationRolloverEnabled:
+        body.aprilVacationRolloverEnabled ?? current.aprilVacationRolloverEnabled,
+      overtimeWageAdjustmentEnabled:
+        body.overtimeWageAdjustmentEnabled ?? current.overtimeWageAdjustmentEnabled,
+      customHolidays: Array.isArray(body.customHolidays)
+        ? body.customHolidays
+        : current.customHolidays,
+      headerBgColor,
+      headerBannerDataUrl,
+      networkAlias,
+    });
+    syncMdns();
+    const portSuffix = port === 80 ? '' : `:${port}`;
+    return {
+      settings: updated,
+      aliasUrl: networkAlias ? `http://${networkAlias}.local${portSuffix}` : '',
+      mdnsActive: mdns.active,
+    };
+  });
+
+  // --- Windows Desktop Shortcut (.url) for easy LAN access ---
+
+  app.get('/api/network/shortcut.url', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const settings = db.getSettings();
+    const query = req.query as { target?: string };
+    const alias = sanitizeNetworkAlias(settings.networkAlias ?? '');
+    const portSuffix = port === 80 ? '' : `:${port}`;
+    const lanUrls = getLanUrls(port);
+
+    const url =
+      query.target === 'ip' && lanUrls[0]
+        ? lanUrls[0]
+        : alias
+          ? `http://${alias}.local${portSuffix}`
+          : lanUrls[0] ?? `http://localhost${portSuffix}`;
+
+    const fileLabel = alias
+      ? alias.charAt(0).toUpperCase() + alias.slice(1)
+      : 'StuKoApp';
+
+    const content = `[InternetShortcut]\r\nURL=${url}\r\n`;
+    return reply
+      .header('Content-Type', 'application/internet-shortcut; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="${fileLabel}.url"`)
+      .send(content);
+  });
+
+  // --- OS Autostart with Server / PC Boot ---
+
+  app.get('/api/system/autostart', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    if (!autostart) {
+      return {
+        supported: false,
+        enabled: false,
+        platform: process.platform,
+        mode: 'unsupported',
+        targetPath: null,
+      };
+    }
+    return autostart.getStatus();
+  });
+
+  app.put('/api/system/autostart', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    if (!autostart) {
+      return reply.code(400).send({ error: 'AUTOSTART_NOT_SUPPORTED' });
+    }
+    const body = req.body as { enabled?: boolean };
+    try {
+      return autostart.setEnabled(Boolean(body.enabled));
+    } catch (err) {
+      return reply
+        .code(500)
+        .send({ error: err instanceof Error ? err.message : 'AUTOSTART_FAILED' });
+    }
+  });
+
+  // --- Wage Groups (Lohngruppen) ---
+
+  app.get('/api/wage-groups', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    return { wageGroups: db.listWageGroups() };
+  });
+
+  app.post('/api/wage-groups', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = req.body as {
+      name?: string;
+      rates?: Array<{ effectiveFrom: string; hourlyWage: number }>;
+    };
+    const name = (body.name ?? '').trim();
+    const rates = Array.isArray(body.rates) ? body.rates : [];
+    if (name.length < 2 || rates.length === 0) {
+      return reply.code(400).send({ error: 'INVALID_WAGE_GROUP' });
+    }
+    for (const r of rates) {
+      if (!/^\d{4}-\d{2}$/.test(r.effectiveFrom) || Number(r.hourlyWage) < 0) {
+        return reply.code(400).send({ error: 'INVALID_WAGE_GROUP_RATE' });
+      }
+    }
+    try {
+      const group = db.createWageGroup(
+        name,
+        rates.map((r) => ({ effectiveFrom: r.effectiveFrom, hourlyWage: Number(r.hourlyWage) })),
+      );
+      return reply.code(201).send({ wageGroup: group });
+    } catch {
+      return reply.code(409).send({ error: 'WAGE_GROUP_NAME_EXISTS' });
+    }
+  });
+
+  app.put('/api/wage-groups/:id', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const id = Number((req.params as { id: string }).id);
+    if (!db.getWageGroup(id)) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    const body = req.body as {
+      name?: string;
+      rates?: Array<{ effectiveFrom: string; hourlyWage: number }>;
+      confirmRetroactive?: boolean;
+    };
+    const name = (body.name ?? '').trim();
+    const rates = Array.isArray(body.rates) ? body.rates : [];
+    if (name.length < 2 || rates.length === 0) {
+      return reply.code(400).send({ error: 'INVALID_WAGE_GROUP' });
+    }
+    for (const r of rates) {
+      if (!/^\d{4}-\d{2}$/.test(r.effectiveFrom) || Number(r.hourlyWage) < 0) {
+        return reply.code(400).send({ error: 'INVALID_WAGE_GROUP_RATE' });
+      }
+    }
+
+    const cleanRates = rates.map((r) => ({
+      effectiveFrom: r.effectiveFrom,
+      hourlyWage: Number(r.hourlyWage),
+    }));
+
+    if (!body.confirmRetroactive) {
+      const affectedCount = service.countAffectedLockedMonthsForWageGroup(id, cleanRates);
+      if (affectedCount > 0) {
+        return reply.code(409).send({
+          error: 'LOCKED_MONTHS_AFFECTED',
+          affectedCount,
+        });
+      }
+    }
+
+    try {
+      const updated = db.updateWageGroup(id, name, cleanRates);
+      return { wageGroup: updated };
+    } catch {
+      return reply.code(409).send({ error: 'WAGE_GROUP_NAME_EXISTS' });
+    }
+  });
+
+  app.delete('/api/wage-groups/:id', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const id = Number((req.params as { id: string }).id);
+    const res = db.deleteWageGroup(id);
+    if (res.inUse) {
+      return reply.code(409).send({ error: 'WAGE_GROUP_IN_USE' });
+    }
+    if (!res.deleted) {
+      return reply.code(404).send({ error: 'NOT_FOUND' });
+    }
+    return { ok: true };
+  });
+
+  // --- Employees ---
+
+  app.get('/api/employees', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const employees = db.listEmployees(true).map((emp) => ({
+      ...emp,
+      contracts: db.listContracts(emp.id),
+    }));
+    return { employees };
+  });
+
+  app.post('/api/employees', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = req.body as {
+      personnelNumber?: string;
+      lastName?: string;
+      firstName?: string;
+      active?: boolean;
+      entryDate?: string | null;
+      exitDate?: string | null;
+      initialContract?: MonthlyContractTerms & {
+        effectiveFrom?: string;
+        wageGroupId?: number | null;
+      };
+      openingBalances?: { year: number } & YearOpeningBalances;
+    };
+
+    if (!body.personnelNumber?.trim() || !body.lastName?.trim() || !body.firstName?.trim()) {
+      return reply.code(400).send({ error: 'INVALID_EMPLOYEE_DATA' });
+    }
+
+    try {
+      const emp = db.createEmployee({
+        personnelNumber: body.personnelNumber,
+        lastName: body.lastName,
+        firstName: body.firstName,
+        active: body.active ?? true,
+        entryDate: body.entryDate ?? null,
+        exitDate: body.exitDate ?? null,
+      });
+
+      const currentYear = new Date().getFullYear();
+      const contract = body.initialContract ?? {
+        effectiveFrom: `${currentYear}-01`,
+        targetHours: 160,
+        workdaysPerMonth: 20,
+        hourlyWage: 13.5,
+        standardPayoutHours: 160,
+        wageGroupId: null,
+      };
+      db.replaceContracts(emp.id, [
+        {
+          effectiveFrom: contract.effectiveFrom ?? `${currentYear}-01`,
+          targetHours: Number(contract.targetHours),
+          workdaysPerMonth: Number(contract.workdaysPerMonth),
+          hourlyWage: Number(contract.hourlyWage),
+          standardPayoutHours: Number(contract.standardPayoutHours),
+          wageGroupId: contract.wageGroupId ?? null,
+        },
+      ]);
+
+      if (body.openingBalances) {
+        db.upsertOpeningBalances(emp.id, Number(body.openingBalances.year), {
+          vacationHours: Number(body.openingBalances.vacationHours),
+          overtimeHours: Number(body.openingBalances.overtimeHours),
+          previousHourlyWage: Number(body.openingBalances.previousHourlyWage),
+        });
+      }
+
+      return reply.code(201).send({
+        employee: { ...emp, contracts: db.listContracts(emp.id) },
+      });
+    } catch {
+      return reply.code(409).send({ error: 'PERSONNEL_NUMBER_EXISTS' });
+    }
+  });
+
+  app.put('/api/employees/:id', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const id = Number((req.params as { id: string }).id);
+    const body = req.body as {
+      personnelNumber?: string;
+      lastName?: string;
+      firstName?: string;
+      active?: boolean;
+      entryDate?: string | null;
+      exitDate?: string | null;
+    };
+    if (!body.personnelNumber?.trim() || !body.lastName?.trim() || !body.firstName?.trim()) {
+      return reply.code(400).send({ error: 'INVALID_EMPLOYEE_DATA' });
+    }
+    try {
+      const updated = db.updateEmployee(id, {
+        personnelNumber: body.personnelNumber,
+        lastName: body.lastName,
+        firstName: body.firstName,
+        active: body.active ?? true,
+        entryDate: body.entryDate ?? null,
+        exitDate: body.exitDate ?? null,
+      });
+      if (!updated) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { employee: { ...updated, contracts: db.listContracts(id) } };
+    } catch {
+      return reply.code(409).send({ error: 'PERSONNEL_NUMBER_EXISTS' });
+    }
+  });
+
+  app.put('/api/employees/:id/contracts', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const id = Number((req.params as { id: string }).id);
+    if (!db.getEmployee(id)) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    const body = req.body as {
+      contracts?: Array<
+        MonthlyContractTerms & { effectiveFrom: string; wageGroupId?: number | null }
+      >;
+    };
+    if (!Array.isArray(body.contracts) || body.contracts.length === 0) {
+      return reply.code(400).send({ error: 'CONTRACTS_REQUIRED' });
+    }
+    for (const c of body.contracts) {
+      if (
+        !/^\d{4}-\d{2}$/.test(c.effectiveFrom) ||
+        c.targetHours < 0 ||
+        c.workdaysPerMonth <= 0 ||
+        c.hourlyWage < 0
+      ) {
+        return reply.code(400).send({ error: 'INVALID_CONTRACT_TERMS' });
+      }
+    }
+    const saved = db.replaceContracts(id, body.contracts);
+    return { contracts: saved };
+  });
+
+  app.put('/api/employees/:id/years/:year/opening', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const params = req.params as { id: string; year: string };
+    const id = Number(params.id);
+    const year = Number(params.year);
+    if (!db.getEmployee(id)) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    const body = req.body as YearOpeningBalances;
+    const opening = db.upsertOpeningBalances(id, year, {
+      vacationHours: Number(body.vacationHours ?? 0),
+      overtimeHours: Number(body.overtimeHours ?? 0),
+      previousHourlyWage: Number(body.previousHourlyWage ?? 0),
+    });
+    return { opening };
+  });
+
+  // --- Employee Year & Month Calculation / Saving ---
+
+  app.get('/api/employees/:id/years/:year', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const params = req.params as { id: string; year: string };
+    const data = service.computeEmployeeYear(Number(params.id), Number(params.year));
+    if (!data) return reply.code(404).send({ error: 'NOT_FOUND' });
+    return data;
+  });
+
+  app.put('/api/employees/:id/months/:year/:month', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const params = req.params as { id: string; year: string; month: string };
+    const employeeId = Number(params.id);
+    const year = Number(params.year);
+    const month = Number(params.month);
+
+    if (!db.getEmployee(employeeId)) return reply.code(404).send({ error: 'NOT_FOUND' });
+    if (month < 1 || month > 12) return reply.code(400).send({ error: 'INVALID_MONTH' });
+
+    const body = req.body as {
+      payoutTargetHours?: number;
+      kugHours?: number;
+      bonusHours?: number;
+      isLocked?: boolean;
+      unlockOnly?: boolean;
+      days?: DailyEntryInput[];
+    };
+
+    const existingMeta = db.getMonthRecord(employeeId, year, month);
+    if (existingMeta?.isLocked && body.isLocked !== false) {
+      return reply.code(409).send({ error: 'MONTH_LOCKED' });
+    }
+
+    if (body.unlockOnly && existingMeta) {
+      const existingDays = db
+        .listDailyEntriesForYear(employeeId, year)
+        .filter((d) => Number(d.date.slice(5, 7)) === month);
+      db.saveMonthData(employeeId, year, month, {
+        payoutTargetHours: existingMeta.payoutTargetHours,
+        kugHours: existingMeta.kugHours,
+        bonusHours: existingMeta.bonusHours,
+        isLocked: false,
+        days: existingDays,
+      });
+      return service.computeEmployeeYear(employeeId, year);
+    }
+
+    const days: DailyEntryInput[] = Array.isArray(body.days)
+      ? body.days.map((d) => ({
+          date: String(d.date),
+          shiftStartMinutes:
+            d.shiftStartMinutes === null || d.shiftStartMinutes === undefined
+              ? null
+              : Number(d.shiftStartMinutes),
+          shiftEndMinutes:
+            d.shiftEndMinutes === null || d.shiftEndMinutes === undefined
+              ? null
+              : Number(d.shiftEndMinutes),
+          workMinutes: Number(d.workMinutes ?? 0),
+          isVacation: Boolean(d.isVacation),
+          isSick: Boolean(d.isSick),
+          holidayMinutes: Number(d.holidayMinutes ?? 0),
+          note: d.note ? String(d.note) : undefined,
+        }))
+      : [];
+
+    const payoutTargetHours = Number(body.payoutTargetHours ?? 0);
+    const kugHours = Number(body.kugHours ?? 0);
+    const bonusHours = Number(body.bonusHours ?? 0);
+    const isLocked = Boolean(body.isLocked);
+
+    // Validate before saving — hard errors (e.g. NEGATIVE_PAUSE) are rejected!
+    const settings = db.getSettings();
+    const contracts = db.listContracts(employeeId);
+    const { wageGroupName: _ignoredGroup, ...contract } = resolveContractForMonth(
+      contracts,
+      year,
+      month,
+      service.getWageGroupMap(),
+    );
+    const validationCheck = calculateMonth(
+      { year, month, contract, payoutTargetHours, kugHours, bonusHours, days },
+      {
+        previousVacationHours: 0,
+        previousOvertimeHours: 0,
+        previousHourlyWage: contract.hourlyWage,
+        janFebVacationAccrual: 0,
+      },
+      settings,
+    );
+
+    const errors = validationCheck.issues.filter((i) => i.severity === 'error');
+    if (errors.length > 0) {
+      return reply.code(400).send({ error: 'VALIDATION_FAILED', issues: errors });
+    }
+
+    db.saveMonthData(employeeId, year, month, {
+      payoutTargetHours,
+      kugHours,
+      bonusHours,
+      isLocked,
+      days,
+    });
+
+    return service.computeEmployeeYear(employeeId, year);
+  });
+
+  // --- Payroll Summary ("Green Header" across all employees) & Exports ---
+
+  app.get('/api/payroll/:year/:month', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const params = req.params as { year: string; month: string };
+    return service.computePayrollMonth(Number(params.year), Number(params.month));
+  });
+
+  app.get('/api/payroll/:year/:month/batch', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const params = req.params as { year: string; month: string };
+    const year = Number(params.year);
+    const month = Number(params.month);
+    const settings = db.getSettings();
+    const employees = db.listEmployees(false);
+    const statements = employees
+      .map((emp) => {
+        const yr = service.computeEmployeeYear(emp.id, year);
+        if (!yr) return null;
+        return {
+          employee: emp,
+          monthResult: yr.calculation.months[month - 1],
+          holidays: yr.holidays,
+          reconciliationOk: yr.calculation.reconciliation.isBalanced,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    return { year, month, settings, statements };
+  });
+
+  app.get('/api/payroll/:year/:month/export.csv', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const params = req.params as { year: string; month: string };
+    const query = req.query as { locale?: string };
+    const settings = db.getSettings();
+    const locale: Locale =
+      query.locale === 'en' ? 'en' : query.locale === 'de' ? 'de' : settings.defaultLocale;
+    const data = service.computePayrollMonth(Number(params.year), Number(params.month));
+    const csv = buildPayrollCsv(data, locale);
+    const fname = `Lohnliste-${params.year}-${String(params.month).padStart(2, '0')}.csv`;
+    return reply
+      .header('Content-Type', 'text/csv; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="${fname}"`)
+      .send(csv);
+  });
+
+  app.get('/api/payroll/:year/:month/export.xlsx', async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const params = req.params as { year: string; month: string };
+    const query = req.query as { locale?: string };
+    const settings = db.getSettings();
+    const locale: Locale =
+      query.locale === 'en' ? 'en' : query.locale === 'de' ? 'de' : settings.defaultLocale;
+    const data = service.computePayrollMonth(Number(params.year), Number(params.month));
+    const buf = await buildPayrollExcelBuffer(data, locale);
+    const fname = `Lohnliste-${params.year}-${String(params.month).padStart(2, '0')}.xlsx`;
+    return reply
+      .header(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      )
+      .header('Content-Disposition', `attachment; filename="${fname}"`)
+      .send(buf);
+  });
+
+  // --- Single-Employee Calc (.ods) Import ---
+
+  app.post('/api/import/ods/preview', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = req.body as { fileBase64?: string };
+    if (!body.fileBase64) {
+      return reply.code(400).send({ error: 'MISSING_ODS_FILE' });
+    }
+    try {
+      const buf = Buffer.from(body.fileBase64, 'base64');
+      const settings = db.getSettings();
+      const parsed = await parseStuKoOds(buf, settings);
+      const existing = db
+        .listEmployees(true)
+        .find((e) => e.personnelNumber === parsed.personnelNumber);
+      return {
+        preview: parsed,
+        existingEmployee: existing
+          ? {
+              id: existing.id,
+              personnelNumber: existing.personnelNumber,
+              lastName: existing.lastName,
+              firstName: existing.firstName,
+            }
+          : null,
+      };
+    } catch (err) {
+      return reply
+        .code(400)
+        .send({ error: err instanceof Error ? err.message : 'ODS_PARSE_FAILED' });
+    }
+  });
+
+  app.post('/api/import/ods/commit', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = req.body as {
+      fileBase64?: string;
+      mode?: 'full_year' | 'opening_next_year';
+      personnelNumber?: string;
+      lastName?: string;
+      firstName?: string;
+      attachToEmployeeId?: number | null;
+      lockImportedMonths?: boolean;
+      pinCalcClosingForNextYear?: boolean;
+    };
+
+    if (!body.fileBase64) {
+      return reply.code(400).send({ error: 'MISSING_ODS_FILE' });
+    }
+
+    const mode = body.mode === 'opening_next_year' ? 'opening_next_year' : 'full_year';
+    const settings = db.getSettings();
+
+    let parsed;
+    try {
+      parsed = await parseStuKoOds(Buffer.from(body.fileBase64, 'base64'), settings);
+    } catch (err) {
+      return reply
+        .code(400)
+        .send({ error: err instanceof Error ? err.message : 'ODS_PARSE_FAILED' });
+    }
+
+    const personnelNumber = (body.personnelNumber ?? parsed.personnelNumber).trim();
+    const lastName = (body.lastName ?? parsed.lastName).trim();
+    const firstName = (body.firstName ?? parsed.firstName).trim();
+
+    if (!personnelNumber || !lastName) {
+      return reply.code(400).send({ error: 'INVALID_EMPLOYEE_DATA' });
+    }
+
+    let employeeId: number;
+    if (body.attachToEmployeeId) {
+      const existing = db.getEmployee(Number(body.attachToEmployeeId));
+      if (!existing) return reply.code(404).send({ error: 'NOT_FOUND' });
+      employeeId = existing.id;
+    } else {
+      try {
+        const created = db.createEmployee({
+          personnelNumber,
+          lastName,
+          firstName: firstName || '-',
+          active: true,
+        });
+        employeeId = created.id;
+      } catch {
+        return reply.code(409).send({ error: 'PERSONNEL_NUMBER_EXISTS' });
+      }
+    }
+
+    // Merge contracts without clobbering other years when attaching to existing employee
+    const existingContracts = db.listContracts(employeeId);
+    const contractMap = new Map(existingContracts.map((c) => [c.effectiveFrom, c]));
+
+    if (mode === 'opening_next_year') {
+      contractMap.set(parsed.nextYearContract.effectiveFrom, {
+        ...parsed.nextYearContract,
+        id: 0,
+        employeeId,
+        wageGroupId: null,
+      });
+      db.replaceContracts(
+        employeeId,
+        Array.from(contractMap.values()).sort((a, b) =>
+          a.effectiveFrom.localeCompare(b.effectiveFrom),
+        ),
+      );
+      db.upsertOpeningBalances(employeeId, parsed.year + 1, {
+        vacationHours: parsed.calcClosingBalances.vacationHours,
+        overtimeHours: parsed.calcClosingBalances.overtimeHours,
+        previousHourlyWage: parsed.calcClosingBalances.decemberHourlyWage,
+      });
+
+      return reply.code(201).send({
+        employeeId,
+        importedYear: parsed.year + 1,
+        mode,
+      });
+    }
+
+    // mode === 'full_year'
+    for (const c of parsed.contracts) {
+      contractMap.set(c.effectiveFrom, { ...c, id: 0, employeeId, wageGroupId: null });
+    }
+    db.replaceContracts(
+      employeeId,
+      Array.from(contractMap.values()).sort((a, b) =>
+        a.effectiveFrom.localeCompare(b.effectiveFrom),
+      ),
+    );
+
+    db.upsertOpeningBalances(employeeId, parsed.year, parsed.openingBalances);
+
+    const lockFilled = body.lockImportedMonths !== false;
+    for (const m of parsed.months) {
+      if (!m.hasActivity) continue;
+      db.saveMonthData(employeeId, parsed.year, m.month, {
+        payoutTargetHours: m.payoutTargetHours,
+        kugHours: m.kugHours,
+        bonusHours: m.bonusHours,
+        isLocked: lockFilled,
+        days: m.days,
+      });
+    }
+
+    // Pin signed-off Calc closing balances as opening balances for year+1 so already settled
+    // statements remain untouched and next year starts seamlessly!
+    if (body.pinCalcClosingForNextYear) {
+      db.upsertOpeningBalances(employeeId, parsed.year + 1, {
+        vacationHours: parsed.calcClosingBalances.vacationHours,
+        overtimeHours: parsed.calcClosingBalances.overtimeHours,
+        previousHourlyWage: parsed.calcClosingBalances.decemberHourlyWage,
+      });
+    }
+
+    return reply.code(201).send({
+      employeeId,
+      importedYear: parsed.year,
+      mode,
+    });
+  });
+
+  // --- Backup Download, List & Restore ---
+
+  app.get('/api/backup/list', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const backups = options.backupsDir ? db.listLocalBackups(options.backupsDir) : [];
+    return { backups, canRestore: options.dbPath !== ':memory:' };
+  });
+
+  app.get('/api/backup/download', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const tmpFile = path.join(os.tmpdir(), `stukoapp-backup-${Date.now()}.db`);
+    try {
+      db.createBackupSnapshot(tmpFile);
+      const buf = fs.readFileSync(tmpFile);
+      const stamp = new Date().toISOString().slice(0, 10);
+      return reply
+        .header('Content-Type', 'application/x-sqlite3')
+        .header('Content-Disposition', `attachment; filename="stukoapp-backup-${stamp}.db"`)
+        .send(buf);
+    } finally {
+      if (fs.existsSync(tmpFile)) {
+        fs.unlinkSync(tmpFile);
+      }
+    }
+  });
+
+  app.post('/api/backup/restore', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    if (options.dbPath === ':memory:') {
+      return reply.code(400).send({ error: 'RESTORE_NOT_SUPPORTED_IN_MEMORY' });
+    }
+
+    const body = req.body as {
+      filename?: string;
+      fileBase64?: string;
+    };
+
+    // Option A: Restore from an existing file in backupsDir
+    if (body.filename) {
+      if (!options.backupsDir) {
+        return reply.code(400).send({ error: 'NO_BACKUPS_DIR' });
+      }
+      const safeName = path.basename(body.filename);
+      if (safeName !== body.filename || !safeName.endsWith('.db')) {
+        return reply.code(400).send({ error: 'INVALID_BACKUP_FILENAME' });
+      }
+      const fullPath = path.join(options.backupsDir, safeName);
+      try {
+        const result = db.restoreFromBackupFile(fullPath, options.backupsDir);
+        syncMdns();
+        return { ok: true, preRestoreBackup: result.preRestoreBackup };
+      } catch (err) {
+        return reply
+          .code(400)
+          .send({ error: err instanceof Error ? err.message : 'RESTORE_FAILED' });
+      }
+    }
+
+    // Option B: Restore from uploaded base64 .db file
+    if (body.fileBase64) {
+      const tmpFile = path.join(os.tmpdir(), `stukoapp-upload-restore-${Date.now()}.db`);
+      try {
+        const buf = Buffer.from(body.fileBase64, 'base64');
+        fs.writeFileSync(tmpFile, buf);
+        const result = db.restoreFromBackupFile(tmpFile, options.backupsDir);
+        syncMdns();
+        return { ok: true, preRestoreBackup: result.preRestoreBackup };
+      } catch (err) {
+        return reply
+          .code(400)
+          .send({ error: err instanceof Error ? err.message : 'RESTORE_FAILED' });
+      } finally {
+        if (fs.existsSync(tmpFile)) {
+          fs.unlinkSync(tmpFile);
+        }
+      }
+    }
+
+    return reply.code(400).send({ error: 'MISSING_BACKUP_SOURCE' });
+  });
+
+  // --- Static Web Frontend ---
+
+  if (options.webDistDir && fs.existsSync(options.webDistDir)) {
+    await app.register(fastifyStatic, {
+      root: options.webDistDir,
+      prefix: '/',
+    });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.url.startsWith('/api/')) {
+        return reply.code(404).send({ error: 'NOT_FOUND' });
+      }
+      return reply.sendFile('index.html');
+    });
+  }
+
+  return { app, db, service };
+}

@@ -1,0 +1,13 @@
+services:
+  stukoapp:
+    build: .
+    container_name: stukoapp
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - TZ=Europe/Berlin
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups

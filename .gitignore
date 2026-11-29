@@ -1,0 +1,24 @@
+# Private / originale Beispieldateien mit Echtdaten — NIEMALS ins Git-Repo aufnehmen!
+Originalmuster/
+
+# Lokale Laufzeitdaten & Backups
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+
+# Node / Frontend / Build
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+
+# Betriebssystem & Editoren
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

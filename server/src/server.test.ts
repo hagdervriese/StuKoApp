@@ -1,0 +1,800 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createApp, type StuKoAppContext } from './app.js';
+import { AutostartManager } from './autostart.js';
+
+let ctx: StuKoAppContext | null = null;
+
+afterEach(async () => {
+  if (ctx) {
+    await ctx.app.close();
+    ctx = null;
+  }
+});
+
+function extractSessionCookie(setCookieHeader: string | string[] | undefined): string {
+  const raw = Array.isArray(setCookieHeader) ? setCookieHeader[0] : setCookieHeader;
+  if (!raw) throw new Error('Missing Set-Cookie header');
+  return raw.split(';')[0]!;
+}
+
+describe('@stukoapp/server API integration', () => {
+  it('completes first-run setup with demo data, auth, payroll summary, and CSV/Excel/backup exports', async () => {
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    // 1) Initial status requires setup
+    const status0 = await app.inject({ method: 'GET', url: '/api/status' });
+    expect(status0.statusCode).toBe(200);
+    expect(status0.json().needsSetup).toBe(true);
+
+    // 2) Protected route rejects unauthenticated access
+    const unauth = await app.inject({ method: 'GET', url: '/api/employees' });
+    expect(unauth.statusCode).toBe(401);
+
+    // 3) Run setup with anonymized demo data
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        companyName: 'Muster Taxi GmbH',
+        defaultLocale: 'de',
+        federalState: 'NI',
+        username: 'admin',
+        displayName: 'Büro Admin',
+        password: 'secret-password',
+        seedDemo: true,
+        demoYear: 2025,
+      },
+    });
+    expect(setupRes.statusCode).toBe(201);
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+    // 4) List demo employees
+    const empRes = await app.inject({
+      method: 'GET',
+      url: '/api/employees',
+      headers: { cookie },
+    });
+    expect(empRes.statusCode).toBe(200);
+    const employees = empRes.json().employees;
+    expect(employees).toHaveLength(3);
+    expect(employees[0].lastName).toBe('Mustermann');
+
+    // 5) Compute full year for employee 1
+    const yrRes = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${employees[0].id}/years/2025`,
+      headers: { cookie },
+    });
+    expect(yrRes.statusCode).toBe(200);
+    expect(yrRes.json().calculation.reconciliation.isBalanced).toBe(true);
+
+    // 6) Payroll summary ("green header" across all 3 employees)
+    const payRes = await app.inject({
+      method: 'GET',
+      url: '/api/payroll/2025/1',
+      headers: { cookie },
+    });
+    expect(payRes.statusCode).toBe(200);
+    const payroll = payRes.json();
+    expect(payroll.rows).toHaveLength(3);
+    expect(payroll.totals.lohnHours).toBeGreaterThan(300);
+
+    // 7) CSV export (DE & EN)
+    const csvDe = await app.inject({
+      method: 'GET',
+      url: '/api/payroll/2025/1/export.csv?locale=de',
+      headers: { cookie },
+    });
+    expect(csvDe.statusCode).toBe(200);
+    expect(csvDe.body).toContain('Mustermann, Max');
+    expect(csvDe.body).toContain('PNR;Name;Lohn');
+
+    const csvEn = await app.inject({
+      method: 'GET',
+      url: '/api/payroll/2025/1/export.csv?locale=en',
+      headers: { cookie },
+    });
+    expect(csvEn.statusCode).toBe(200);
+    expect(csvEn.body).toContain('ID,Name,Regular Pay');
+
+    // 8) Excel (.xlsx) export produces valid ZIP/OOXML bytes
+    const xlsxRes = await app.inject({
+      method: 'GET',
+      url: '/api/payroll/2025/1/export.xlsx?locale=de',
+      headers: { cookie },
+    });
+    expect(xlsxRes.statusCode).toBe(200);
+    expect(xlsxRes.rawPayload.subarray(0, 2).toString('utf8')).toBe('PK');
+
+    // 9) Backup download produces valid SQLite header
+    const backupRes = await app.inject({
+      method: 'GET',
+      url: '/api/backup/download',
+      headers: { cookie },
+    });
+    expect(backupRes.statusCode).toBe(200);
+    expect(backupRes.rawPayload.subarray(0, 15).toString('utf8')).toBe('SQLite format 3');
+  });
+
+  it('rejects negative breaks on save and enforces month lock protection', async () => {
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        companyName: 'Test GmbH',
+        username: 'admin',
+        password: 'password123',
+      },
+    });
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+    const createEmp = await app.inject({
+      method: 'POST',
+      url: '/api/employees',
+      headers: { cookie },
+      payload: {
+        personnelNumber: '200',
+        lastName: 'Testmann',
+        firstName: 'Timo',
+      },
+    });
+    expect(createEmp.statusCode).toBe(201);
+    const empId = createEmp.json().employee.id;
+
+    // Attempt to save negative pause -> must be rejected with 400
+    const badSave = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/months/2025/3`,
+      headers: { cookie },
+      payload: {
+        payoutTargetHours: 160,
+        kugHours: 0,
+        bonusHours: 0,
+        isLocked: false,
+        days: [
+          {
+            date: '2025-03-05',
+            shiftStartMinutes: 8 * 60,
+            shiftEndMinutes: 14 * 60, // 6h duration
+            workMinutes: 8 * 60, // 8h net work -> -2h break!
+            isVacation: false,
+            isSick: false,
+            holidayMinutes: 0,
+          },
+        ],
+      },
+    });
+    expect(badSave.statusCode).toBe(400);
+    expect(badSave.json().error).toBe('VALIDATION_FAILED');
+    expect(badSave.json().issues[0].code).toBe('NEGATIVE_PAUSE');
+
+    // Valid save + lock
+    const goodSave = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/months/2025/3`,
+      headers: { cookie },
+      payload: {
+        payoutTargetHours: 160,
+        kugHours: 0,
+        bonusHours: 0,
+        isLocked: true,
+        days: [
+          {
+            date: '2025-03-05',
+            shiftStartMinutes: 8 * 60,
+            shiftEndMinutes: 17 * 60,
+            workMinutes: 8 * 60,
+            isVacation: false,
+            isSick: false,
+            holidayMinutes: 0,
+          },
+        ],
+      },
+    });
+    expect(goodSave.statusCode).toBe(200);
+    expect(goodSave.json().monthLocks[3]).toBe(true);
+
+    // Locked month rejects edits unless unlocked
+    const lockedAttempt = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/months/2025/3`,
+      headers: { cookie },
+      payload: {
+        payoutTargetHours: 150,
+        kugHours: 0,
+        bonusHours: 0,
+        isLocked: true,
+        days: [],
+      },
+    });
+    expect(lockedAttempt.statusCode).toBe(409);
+    expect(lockedAttempt.json().error).toBe('MONTH_LOCKED');
+  });
+
+  it('supports user creation/deletion and custom company banner validation', async () => {
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        companyName: 'Banner GmbH',
+        username: 'admin',
+        password: 'password123',
+      },
+    });
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+    const adminId = setupRes.json().user.id;
+
+    // Create viewer user
+    const createViewer = await app.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: { cookie },
+      payload: {
+        username: 'lohnbuero',
+        displayName: 'Lohnbüro',
+        role: 'viewer',
+        password: 'password123',
+      },
+    });
+    expect(createViewer.statusCode).toBe(201);
+    const viewerId = createViewer.json().user.id;
+
+    // Cannot delete self
+    const selfDel = await app.inject({
+      method: 'DELETE',
+      url: `/api/users/${adminId}`,
+      headers: { cookie },
+    });
+    expect(selfDel.statusCode).toBe(400);
+
+    // Delete viewer without body (matches fixed client behavior)
+    const delViewer = await app.inject({
+      method: 'DELETE',
+      url: `/api/users/${viewerId}`,
+      headers: { cookie },
+    });
+    expect(delViewer.statusCode).toBe(200);
+    expect(delViewer.json().ok).toBe(true);
+
+    // Valid PNG data URL + color accepted
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const saveBanner = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: { cookie },
+      payload: {
+        headerBgColor: '#2a4d69',
+        headerBannerDataUrl: tinyPng,
+      },
+    });
+    expect(saveBanner.statusCode).toBe(200);
+    expect(saveBanner.json().settings.headerBgColor).toBe('#2a4d69');
+    expect(saveBanner.json().settings.headerBannerDataUrl).toBe(tinyPng);
+
+    // Exposed in /api/status for login screen branding
+    const statusRes = await app.inject({ method: 'GET', url: '/api/status' });
+    expect(statusRes.json().headerBgColor).toBe('#2a4d69');
+    expect(statusRes.json().headerBannerDataUrl).toBe(tinyPng);
+
+    // Reject SVG/malformed data URLs
+    const badBanner = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: { cookie },
+      payload: {
+        headerBannerDataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+      },
+    });
+    expect(badBanner.statusCode).toBe(400);
+
+    // Network alias sanitization + shortcut .url download
+    const saveAlias = await app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      headers: { cookie },
+      payload: {
+        networkAlias: 'Buchhaltung Büro',
+      },
+    });
+    expect(saveAlias.statusCode).toBe(200);
+    expect(saveAlias.json().settings.networkAlias).toBe('buchhaltung-buero');
+    expect(saveAlias.json().aliasUrl).toBe('http://buchhaltung-buero.local:8080');
+
+    const shortcutRes = await app.inject({
+      method: 'GET',
+      url: '/api/network/shortcut.url',
+      headers: { cookie },
+    });
+    expect(shortcutRes.statusCode).toBe(200);
+    expect(shortcutRes.headers['content-disposition']).toContain('Buchhaltung-buero.url');
+    expect(shortcutRes.body).toContain('URL=http://buchhaltung-buero.local:8080');
+  });
+
+  it('safely validates and restores a disk-backed SQLite backup while saving a pre-restore snapshot', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stukoapp-restore-test-'));
+    const dbPath = path.join(tmpDir, 'data', 'stukoapp.db');
+    const backupsDir = path.join(tmpDir, 'backups');
+
+    try {
+      ctx = await createApp({ dbPath, backupsDir });
+      const { app } = ctx;
+
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: {
+          companyName: 'Stand Alt GmbH',
+          username: 'admin',
+          password: 'password123',
+        },
+      });
+      const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+      // Download valid snapshot of "Stand Alt GmbH"
+      const dl = await app.inject({
+        method: 'GET',
+        url: '/api/backup/download',
+        headers: { cookie },
+      });
+      expect(dl.statusCode).toBe(200);
+      const validBackupBase64 = dl.rawPayload.toString('base64');
+
+      // Mutate live DB to "Stand Neu GmbH"
+      await app.inject({
+        method: 'PUT',
+        url: '/api/settings',
+        headers: { cookie },
+        payload: { companyName: 'Stand Neu GmbH' },
+      });
+      const afterEdit = await app.inject({ method: 'GET', url: '/api/status' });
+      expect(afterEdit.json().companyName).toBe('Stand Neu GmbH');
+
+      // Reject corrupt / non-SQLite upload without touching live DB
+      const badRestore = await app.inject({
+        method: 'POST',
+        url: '/api/backup/restore',
+        headers: { cookie },
+        payload: { fileBase64: Buffer.from('not a sqlite db').toString('base64') },
+      });
+      expect(badRestore.statusCode).toBe(400);
+      expect((await app.inject({ method: 'GET', url: '/api/status' })).json().companyName).toBe(
+        'Stand Neu GmbH',
+      );
+
+      // Restore valid snapshot -> reverts to "Stand Alt GmbH" and creates pre-restore safety backup
+      const restoreRes = await app.inject({
+        method: 'POST',
+        url: '/api/backup/restore',
+        headers: { cookie },
+        payload: { fileBase64: validBackupBase64 },
+      });
+      expect(restoreRes.statusCode).toBe(200);
+      expect(restoreRes.json().ok).toBe(true);
+      expect(restoreRes.json().preRestoreBackup).toMatch(/^stukoapp-before-restore-/);
+
+      const afterRestore = await app.inject({ method: 'GET', url: '/api/status' });
+      expect(afterRestore.json().companyName).toBe('Stand Alt GmbH');
+
+      // Verify safety backup exists in backupsDir
+      const backupList = await app.inject({
+        method: 'GET',
+        url: '/api/backup/list',
+        headers: { cookie },
+      });
+      expect(backupList.statusCode).toBe(200);
+      expect(
+        backupList
+          .json()
+          .backups.some((b: { filename: string }) =>
+            b.filename.startsWith('stukoapp-before-restore-'),
+          ),
+      ).toBe(true);
+    } finally {
+      if (ctx) {
+        await ctx.app.close();
+        ctx = null;
+      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('previews and imports an anonymized Calc V24.03 .ods file with negative-pause sanitization and closing pin', async () => {
+    // Build a synthetic, 100% anonymized V24.03 ODS archive in memory
+    const padRows = (n: number) =>
+      n > 0 ? `<table:table-row table:number-rows-repeated="${n}"><table:table-cell/></table:table-row>` : '';
+    const emptyCells = (n: number) =>
+      n > 0 ? `<table:table-cell table:number-columns-repeated="${n}"/>` : '';
+
+    const contentXml = `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content
+  xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+  xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+  xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+  <office:body><office:spreadsheet>
+    <table:table table:name="Übersicht">
+      <table:table-row>
+        <table:table-cell><text:p>Jahr</text:p></table:table-cell>
+        <table:table-cell office:date-value="2024-01-01"><text:p>2024</text:p></table:table-cell>
+        ${emptyCells(1)}
+        <table:table-cell><text:p>Personalnummer</text:p></table:table-cell>
+        ${emptyCells(1)}
+        <table:table-cell><text:p>305</text:p></table:table-cell>
+        ${emptyCells(2)}
+        <table:table-cell><text:p>Muster, Clara</text:p></table:table-cell>
+        ${emptyCells(6)}
+        <table:table-cell><text:p>V24.03</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(2)}
+      <table:table-row>
+        <table:table-cell><text:p>Sollstunden</text:p></table:table-cell>
+        <table:table-cell office:value="160" table:number-columns-repeated="13"><text:p>160</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(9)}
+      <table:table-row>
+        <table:table-cell><text:p>Vormonat</text:p></table:table-cell>
+        <table:table-cell office:value="50"><text:p>50,00</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(4)}
+      <table:table-row>
+        <table:table-cell><text:p>Gesamt</text:p></table:table-cell>
+        ${emptyCells(13)}
+        <table:table-cell office:value="42.5"><text:p>42,50</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(3)}
+      <table:table-row>
+        <table:table-cell><text:p>Vormonat</text:p></table:table-cell>
+        <table:table-cell office:value="20"><text:p>20,00</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(4)}
+      <table:table-row>
+        <table:table-cell><text:p>Gesamt</text:p></table:table-cell>
+        ${emptyCells(13)}
+        <table:table-cell office:value="18.25"><text:p>18,25</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(1)}
+      <table:table-row>
+        <table:table-cell><text:p>Regel Auszahlung</text:p></table:table-cell>
+        <table:table-cell office:value="160"><text:p>160</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(7)}
+      <table:table-row>
+        <table:table-cell><text:p>Stundenlohn (€)</text:p></table:table-cell>
+        <table:table-cell office:value="13.5" table:number-columns-repeated="13"><text:p>13,50</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(6)}
+      <table:table-row>
+        <table:table-cell><text:p>Arbeitstage pro Monat</text:p></table:table-cell>
+        ${emptyCells(1)}
+        <table:table-cell office:value="20" table:number-columns-repeated="12"><text:p>20</text:p></table:table-cell>
+      </table:table-row>
+    </table:table>
+    <table:table table:name="Januar">
+      ${padRows(9)}
+      <table:table-row>
+        ${emptyCells(1)}
+        <table:table-cell office:date-value="2024-01-02"><text:p>Di 02</text:p></table:table-cell>
+        <table:table-cell office:time-value="PT07H00M00S"><text:p>7:00</text:p></table:table-cell>
+        <table:table-cell office:time-value="PT16H00M00S"><text:p>16:00</text:p></table:table-cell>
+        ${emptyCells(1)}
+        <table:table-cell office:time-value="PT08H00M00S"><text:p>8:00</text:p></table:table-cell>
+      </table:table-row>
+      <table:table-row>
+        ${emptyCells(1)}
+        <table:table-cell office:date-value="2024-01-03"><text:p>Mi 03</text:p></table:table-cell>
+        <table:table-cell office:time-value="PT08H00M00S"><text:p>8:00</text:p></table:table-cell>
+        <table:table-cell office:time-value="PT12H00M00S"><text:p>12:00</text:p></table:table-cell>
+        ${emptyCells(1)}
+        <table:table-cell office:time-value="PT06H00M00S"><text:p>6:00</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(34)}
+      <table:table-row>
+        ${emptyCells(4)}
+        <table:table-cell office:value="0"><text:p>0</text:p></table:table-cell>
+      </table:table-row>
+      ${padRows(3)}
+      <table:table-row>
+        ${emptyCells(4)}
+        <table:table-cell office:value="160"><text:p>160</text:p></table:table-cell>
+      </table:table-row>
+    </table:table>
+  </office:spreadsheet></office:body>
+</office:document-content>`;
+
+    const zip = new JSZip();
+    zip.file('content.xml', contentXml);
+    const odsBuf = await zip.generateAsync({ type: 'nodebuffer' });
+    const fileBase64 = odsBuf.toString('base64');
+
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { companyName: 'Import Test GmbH', username: 'admin', password: 'password123' },
+    });
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+    // Preview ODS
+    const prevRes = await app.inject({
+      method: 'POST',
+      url: '/api/import/ods/preview',
+      headers: { cookie },
+      payload: { fileBase64 },
+    });
+    expect(prevRes.statusCode).toBe(200);
+    const preview = prevRes.json().preview;
+    expect(preview.year).toBe(2024);
+    expect(preview.personnelNumber).toBe('305');
+    expect(preview.lastName).toBe('Muster');
+    expect(preview.firstName).toBe('Clara');
+    expect(preview.calcClosingBalances.vacationHours).toBe(42.5);
+    expect(preview.calcClosingBalances.overtimeHours).toBe(18.25);
+    expect(
+      preview.warnings.some(
+        (w: { code: string; date?: string }) =>
+          w.code === 'NEGATIVE_PAUSE_SHIFT_CLEARED' && w.date === '2024-01-03',
+      ),
+    ).toBe(true);
+
+    // Commit full_year with Calc closing pinned for 2025
+    const commitRes = await app.inject({
+      method: 'POST',
+      url: '/api/import/ods/commit',
+      headers: { cookie },
+      payload: {
+        fileBase64,
+        mode: 'full_year',
+        personnelNumber: '305',
+        lastName: 'Muster',
+        firstName: 'Clara',
+        lockImportedMonths: true,
+        pinCalcClosingForNextYear: true,
+      },
+    });
+    expect(commitRes.statusCode).toBe(201);
+    const empId = commitRes.json().employeeId;
+
+    // 2024 January is locked and has 14h worked (8h + 6h preserved!)
+    const yr2024 = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${empId}/years/2024`,
+      headers: { cookie },
+    });
+    expect(yr2024.statusCode).toBe(200);
+    expect(yr2024.json().monthLocks[1]).toBe(true);
+    expect(yr2024.json().calculation.months[0].totals.workHours).toBe(14);
+    expect(yr2024.json().calculation.hasErrors).toBe(false);
+
+    // 2025 starts at exact pinned Calc closing balances (42.5h + 18.25h)
+    const yr2025 = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${empId}/years/2025`,
+      headers: { cookie },
+    });
+    expect(yr2025.statusCode).toBe(200);
+    expect(yr2025.json().openingSource).toBe('explicit');
+    expect(yr2025.json().calculation.openingBalances.vacationHours).toBe(42.5);
+    expect(yr2025.json().calculation.openingBalances.overtimeHours).toBe(18.25);
+  });
+
+  it('toggles Windows and Linux autostart entries cleanly via API without touching host files', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stukoapp-autostart-test-'));
+    try {
+      // 1) Test Windows Startup .vbs generation & cleanup
+      const winMgr = new AutostartManager({
+        rootDir: path.join(tmpDir, 'StuKoApp'),
+        port: 8080,
+        platform: 'win32',
+        appDataDir: path.join(tmpDir, 'AppData'),
+        execPath: 'C:\\StuKoApp\\runtime\\node.exe',
+        isDocker: false,
+      });
+      expect(winMgr.getStatus().enabled).toBe(false);
+      const winEnabled = winMgr.setEnabled(true);
+      expect(winEnabled.enabled).toBe(true);
+      expect(winEnabled.mode).toBe('windows-startup');
+      expect(fs.existsSync(winEnabled.targetPath!)).toBe(true);
+      expect(fs.readFileSync(winEnabled.targetPath!, 'utf8')).toContain('WScript.Shell');
+      expect(winMgr.setEnabled(false).enabled).toBe(false);
+      expect(fs.existsSync(winEnabled.targetPath!)).toBe(false);
+
+      // 2) Test Linux systemd user unit via REST API
+      const linuxMgr = new AutostartManager({
+        rootDir: path.join(tmpDir, 'StuKoApp'),
+        port: 8080,
+        platform: 'linux',
+        homeDir: path.join(tmpDir, 'home'),
+        execPath: '/usr/bin/node',
+        isDocker: false,
+        runSystemctl: false,
+      });
+
+      ctx = await createApp({ dbPath: ':memory:', autostartManager: linuxMgr });
+      const { app } = ctx;
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { companyName: 'Autostart GmbH', username: 'admin', password: 'password123' },
+      });
+      const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+      const st0 = await app.inject({
+        method: 'GET',
+        url: '/api/system/autostart',
+        headers: { cookie },
+      });
+      expect(st0.statusCode).toBe(200);
+      expect(st0.json().enabled).toBe(false);
+      expect(st0.json().mode).toBe('linux-systemd-user');
+
+      const st1 = await app.inject({
+        method: 'PUT',
+        url: '/api/system/autostart',
+        headers: { cookie },
+        payload: { enabled: true },
+      });
+      expect(st1.statusCode).toBe(200);
+      expect(st1.json().enabled).toBe(true);
+      expect(fs.existsSync(st1.json().targetPath)).toBe(true);
+
+      const st2 = await app.inject({
+        method: 'PUT',
+        url: '/api/system/autostart',
+        headers: { cookie },
+        payload: { enabled: false },
+      });
+      expect(st2.statusCode).toBe(200);
+      expect(st2.json().enabled).toBe(false);
+    } finally {
+      if (ctx) {
+        await ctx.app.close();
+        ctx = null;
+      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('pre-seeds Mindestlohn, resolves wage group raises dynamically, blocks in-use delete, and warns on locked months', async () => {
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: { companyName: 'Lohngruppen GmbH', username: 'admin', password: 'password123' },
+    });
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+    // 1) Pre-seeded Mindestlohn exists with 2024/2025/2026 German statutory rates
+    const list0 = await app.inject({
+      method: 'GET',
+      url: '/api/wage-groups',
+      headers: { cookie },
+    });
+    expect(list0.statusCode).toBe(200);
+    const groups0 = list0.json().wageGroups;
+    expect(groups0).toHaveLength(1);
+    expect(groups0[0].name).toBe('Mindestlohn');
+    expect(groups0[0].rates.map((r: { effectiveFrom: string; hourlyWage: number }) => `${r.effectiveFrom}:${r.hourlyWage}`)).toEqual([
+      '2024-01:12.41',
+      '2025-01:12.82',
+      '2026-01:13.9',
+    ]);
+
+    // 2) Create custom wage group with mid-year raise
+    const createGroup = await app.inject({
+      method: 'POST',
+      url: '/api/wage-groups',
+      headers: { cookie },
+      payload: {
+        name: 'Fahrerlohn',
+        rates: [
+          { effectiveFrom: '2025-01', hourlyWage: 14.0 },
+          { effectiveFrom: '2025-07', hourlyWage: 15.0 },
+        ],
+      },
+    });
+    expect(createGroup.statusCode).toBe(201);
+    const driverGroupId = createGroup.json().wageGroup.id;
+
+    // 3) Assign employee to Fahrerlohn
+    const empRes = await app.inject({
+      method: 'POST',
+      url: '/api/employees',
+      headers: { cookie },
+      payload: {
+        personnelNumber: '401',
+        lastName: 'Fahrer',
+        firstName: 'Frank',
+        initialContract: {
+          effectiveFrom: '2025-01',
+          targetHours: 160,
+          workdaysPerMonth: 20,
+          hourlyWage: 0,
+          standardPayoutHours: 160,
+          wageGroupId: driverGroupId,
+        },
+      },
+    });
+    expect(empRes.statusCode).toBe(201);
+    const empId = empRes.json().employee.id;
+
+    // 4) Dynamic wage resolution across Jan (14.00) and Jul (15.00)
+    const yr2025 = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${empId}/years/2025`,
+      headers: { cookie },
+    });
+    expect(yr2025.json().calculation.months[0].contract.hourlyWage).toBe(14.0);
+    expect(yr2025.json().calculation.months[6].contract.hourlyWage).toBe(15.0);
+
+    // 5) Deleting an in-use group is rejected with 409
+    const delInUse = await app.inject({
+      method: 'DELETE',
+      url: `/api/wage-groups/${driverGroupId}`,
+      headers: { cookie },
+    });
+    expect(delInUse.statusCode).toBe(409);
+    expect(delInUse.json().error).toBe('WAGE_GROUP_IN_USE');
+
+    // 6) Lock January, then attempt retroactive wage change -> 409 warning first, then confirm succeeds
+    await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/months/2025/1`,
+      headers: { cookie },
+      payload: { payoutTargetHours: 160, kugHours: 0, bonusHours: 0, isLocked: true, days: [] },
+    });
+
+    const warnRetro = await app.inject({
+      method: 'PUT',
+      url: `/api/wage-groups/${driverGroupId}`,
+      headers: { cookie },
+      payload: {
+        name: 'Fahrerlohn',
+        rates: [
+          { effectiveFrom: '2025-01', hourlyWage: 14.5 },
+          { effectiveFrom: '2025-07', hourlyWage: 15.5 },
+        ],
+      },
+    });
+    expect(warnRetro.statusCode).toBe(409);
+    expect(warnRetro.json().error).toBe('LOCKED_MONTHS_AFFECTED');
+    expect(warnRetro.json().affectedCount).toBe(1);
+
+    const confirmRetro = await app.inject({
+      method: 'PUT',
+      url: `/api/wage-groups/${driverGroupId}`,
+      headers: { cookie },
+      payload: {
+        name: 'Fahrerlohn',
+        rates: [
+          { effectiveFrom: '2025-01', hourlyWage: 14.5 },
+          { effectiveFrom: '2025-07', hourlyWage: 15.5 },
+        ],
+        confirmRetroactive: true,
+      },
+    });
+    expect(confirmRetro.statusCode).toBe(200);
+
+    const yrUpdated = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${empId}/years/2025`,
+      headers: { cookie },
+    });
+    expect(yrUpdated.json().calculation.months[0].contract.hourlyWage).toBe(14.5);
+    expect(yrUpdated.json().calculation.months[6].contract.hourlyWage).toBe(15.5);
+  });
+});
