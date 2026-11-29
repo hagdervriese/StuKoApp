@@ -538,6 +538,11 @@ export class StuKoDatabase {
     return this.getEmployee(id);
   }
 
+  deleteEmployee(id: number): boolean {
+    const info = this.db.prepare('DELETE FROM employees WHERE id = ?').run(id);
+    return Number(info.changes) > 0;
+  }
+
   // --- Wage Groups ---
 
   listWageGroups(): WageGroupRecord[] {

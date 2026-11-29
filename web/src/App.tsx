@@ -131,7 +131,11 @@ export function App() {
     setSettings(settingsRes.settings);
     setEmployees(empRes.employees);
     setWageGroups(wgRes.wageGroups);
-    setSelectedEmpId((prev) => prev ?? empRes.employees[0]?.id ?? null);
+    setSelectedEmpId((prev) =>
+      prev !== null && empRes.employees.some((e) => e.id === prev)
+        ? prev
+        : (empRes.employees[0]?.id ?? null),
+    );
   }, []);
 
   const refreshStatus = useCallback(async () => {

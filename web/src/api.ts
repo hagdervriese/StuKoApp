@@ -319,6 +319,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  deleteEmployee: (id: number, adminPassword: string) =>
+    request<{ ok: boolean }>(`/api/employees/${id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ adminPassword }),
+    }),
   saveContracts: (id: number, contracts: ContractItem[]) =>
     request<{ contracts: ContractItem[] }>(`/api/employees/${id}/contracts`, {
       method: 'PUT',

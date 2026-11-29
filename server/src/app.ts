@@ -688,6 +688,25 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     }
   });
 
+  app.delete('/api/employees/:id', async (req, reply) => {
+    const admin = requireAdmin(req, reply);
+    if (!admin) return;
+    const id = Number((req.params as { id: string }).id);
+    const body = (req.body ?? {}) as { adminPassword?: string };
+    const adminPassword = typeof body.adminPassword === 'string' ? body.adminPassword : '';
+
+    const foundAdmin = db.getUserWithHashByUsername(admin.username);
+    if (!foundAdmin || !adminPassword || !verifyPassword(adminPassword, foundAdmin.passwordHash)) {
+      return reply.code(403).send({ error: 'INVALID_ADMIN_PASSWORD' });
+    }
+
+    if (!db.getEmployee(id)) {
+      return reply.code(404).send({ error: 'NOT_FOUND' });
+    }
+    db.deleteEmployee(id);
+    return { ok: true };
+  });
+
   app.put('/api/employees/:id/contracts', async (req, reply) => {
     if (!requireAdmin(req, reply)) return;
     const id = Number((req.params as { id: string }).id);

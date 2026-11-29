@@ -79,6 +79,10 @@ export function EmployeesView({
   const [profileDirty, setProfileDirty] = useState(false);
   const [contractsDirty, setContractsDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // New/Edit profile form state
   const currentYear = new Date().getFullYear();
@@ -200,6 +204,42 @@ export function EmployeesView({
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     await saveProfileInternal();
+  };
+
+  const openDeleteModal = () => {
+    if (!editingEmp) return;
+    setDeletePassword('');
+    setDeleteError(null);
+    setDeleteModalOpen(true);
+  };
+
+  const handleConfirmDeleteEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEmp || !deletePassword) return;
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      const targetId = editingEmp.id;
+      await api.deleteEmployee(targetId, deletePassword);
+      setDeleteModalOpen(false);
+      setDeletePassword('');
+      setEditingEmp(null);
+      setProfileDirty(false);
+      if (contractsEmp?.id === targetId) {
+        setContractsEmp(null);
+        setContractsDirty(false);
+      }
+      await onRefresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('INVALID_ADMIN_PASSWORD')) {
+        setDeleteError(ui.employees.deleteInvalidPassword);
+      } else {
+        setDeleteError(msg);
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleSaveContracts = useCallback(async (): Promise<boolean> => {
@@ -432,6 +472,15 @@ export function EmployeesView({
               <button type="submit" className="btn btn-primary">
                 {t.common.save}
               </button>
+              {editingEmp && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={openDeleteModal}
+                >
+                  {ui.employees.deleteEmployee}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn"
@@ -445,6 +494,52 @@ export function EmployeesView({
               </button>
             </div>
           </form>
+        )}
+
+        {deleteModalOpen && editingEmp && (
+          <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
+            <form className="modal-card" onSubmit={handleConfirmDeleteEmployee}>
+              <h3>{ui.employees.deleteEmployeeTitle}</h3>
+              <p style={{ margin: '0 0 14px', color: 'var(--muted)' }}>
+                {ui.employees.deleteEmployeeWarning
+                  .replace('{name}', `${editingEmp.lastName}, ${editingEmp.firstName}`)
+                  .replace('{pnr}', editingEmp.personnelNumber)}
+              </p>
+              {deleteError && <div className="alert alert-error">{deleteError}</div>}
+              <div className="field" style={{ marginBottom: 16 }}>
+                <label>{ui.employees.deleteAdminPasswordLabel}</label>
+                <input
+                  type="password"
+                  autoFocus
+                  required
+                  value={deletePassword}
+                  disabled={deleting}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                />
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="submit"
+                  className="btn btn-danger"
+                  disabled={deleting || !deletePassword}
+                >
+                  {ui.employees.deleteConfirmButton}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleteModalOpen(false);
+                    setDeletePassword('');
+                    setDeleteError(null);
+                  }}
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
 
         {contractsEmp && (

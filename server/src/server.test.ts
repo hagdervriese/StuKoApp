@@ -1021,4 +1021,64 @@ describe('@stukoapp/server API integration', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('requires valid admin password to permanently delete an employee and cascades data', async () => {
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        companyName: 'Delete Test GmbH',
+        username: 'admin',
+        password: 'supersecret123',
+        seedDemo: true,
+        demoYear: 2025,
+      },
+    });
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+    const listBefore = (
+      await app.inject({ method: 'GET', url: '/api/employees', headers: { cookie } })
+    ).json().employees;
+    expect(listBefore.length).toBeGreaterThan(0);
+    const targetId = listBefore[0].id as number;
+
+    // Wrong password -> 403 INVALID_ADMIN_PASSWORD, employee remains
+    const wrongRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/employees/${targetId}`,
+      headers: { cookie },
+      payload: { adminPassword: 'wrong-password' },
+    });
+    expect(wrongRes.statusCode).toBe(403);
+    expect(wrongRes.json().error).toBe('INVALID_ADMIN_PASSWORD');
+
+    // Empty password -> 403
+    const emptyRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/employees/${targetId}`,
+      headers: { cookie },
+      payload: { adminPassword: '' },
+    });
+    expect(emptyRes.statusCode).toBe(403);
+
+    // Valid admin password -> 200 and employee + year data removed
+    const okRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/employees/${targetId}`,
+      headers: { cookie },
+      payload: { adminPassword: 'supersecret123' },
+    });
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.json().ok).toBe(true);
+
+    const yrRes = await app.inject({
+      method: 'GET',
+      url: `/api/employees/${targetId}/years/2025`,
+      headers: { cookie },
+    });
+    expect(yrRes.statusCode).toBe(404);
+  });
 });

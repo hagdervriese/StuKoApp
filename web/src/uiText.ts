@@ -85,6 +85,12 @@ export interface UiStrings {
     wageSource: string;
     individualWage: string;
     fromWageGroup: string;
+    deleteEmployee: string;
+    deleteEmployeeTitle: string;
+    deleteEmployeeWarning: string;
+    deleteAdminPasswordLabel: string;
+    deleteConfirmButton: string;
+    deleteInvalidPassword: string;
   };
   wageGroups: {
     title: string;
@@ -299,6 +305,13 @@ const DE: UiStrings = {
     wageSource: 'Lohngruppe / Lohnart',
     individualWage: 'Individueller Stundenlohn',
     fromWageGroup: 'über Lohngruppe',
+    deleteEmployee: 'Löschen',
+    deleteEmployeeTitle: 'Mitarbeiter endgültig löschen',
+    deleteEmployeeWarning:
+      'Soll „{name}“ (Pers.-Nr. {pnr}) wirklich unwiderruflich gelöscht werden? Alle Verträge, Monatsdaten, Tageszeiten und Überträge dieses Mitarbeiters werden dauerhaft entfernt.',
+    deleteAdminPasswordLabel: 'Administrator-Passwort zur Freigabe',
+    deleteConfirmButton: 'Endgültig löschen',
+    deleteInvalidPassword: 'Das eingegebene Administrator-Passwort ist ungültig.',
   },
   wageGroups: {
     title: 'Lohngruppen',
@@ -513,6 +526,13 @@ const EN: UiStrings = {
     wageSource: 'Wage Group / Rate',
     individualWage: 'Individual Hourly Wage',
     fromWageGroup: 'via wage group',
+    deleteEmployee: 'Delete',
+    deleteEmployeeTitle: 'Permanently Delete Employee',
+    deleteEmployeeWarning:
+      'Permanently delete "{name}" (ID {pnr})? All contracts, monthly records, daily entries, and balances for this employee will be removed irreversibly.',
+    deleteAdminPasswordLabel: 'Administrator password to confirm',
+    deleteConfirmButton: 'Delete permanently',
+    deleteInvalidPassword: 'The administrator password is invalid.',
   },
   wageGroups: {
     title: 'Wage Groups',
