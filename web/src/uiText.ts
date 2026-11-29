@@ -39,6 +39,11 @@ export interface UiStrings {
     unsavedChanges: string;
     applyStandardPayout: string;
     dailyFactorInfo: string;
+    printUnlockedTitle: string;
+    printUnlockedMessage: string;
+    printUnlockedViewerMessage: string;
+    printUnlockedHasErrors: string;
+    lockAndPrint: string;
   };
   payroll: {
     title: string;
@@ -259,6 +264,14 @@ const DE: UiStrings = {
     unsavedChanges: 'Ungespeicherte Änderungen',
     applyStandardPayout: 'Regel übernehmen',
     dailyFactorInfo: 'Tagesfaktor Urlaub/Krank',
+    printUnlockedTitle: 'Monat noch nicht abgeschlossen',
+    printUnlockedMessage:
+      'Der Monat {month} {year} ist für {name} noch nicht abgeschlossen. Soll der Monat jetzt gespeichert und abgeschlossen werden, bevor der Druck-Dialog geöffnet wird?',
+    printUnlockedViewerMessage:
+      'Der Monat {month} {year} ist für {name} noch nicht abgeschlossen. Bitte zuerst durch einen Administrator abschließen lassen.',
+    printUnlockedHasErrors:
+      'Der Monat enthält noch Eingabefehler und kann erst nach deren Behebung abgeschlossen werden.',
+    lockAndPrint: 'Monat abschließen & drucken',
   },
   payroll: {
     title: 'Lohnbuchhaltung – Monatsübersicht',
@@ -480,6 +493,14 @@ const EN: UiStrings = {
     unsavedChanges: 'Unsaved changes',
     applyStandardPayout: 'Use default',
     dailyFactorInfo: 'Daily credit (Vac./Sick)',
+    printUnlockedTitle: 'Month Not Locked Yet',
+    printUnlockedMessage:
+      '{month} {year} is not locked yet for {name}. Save and lock this month now before opening the print dialog?',
+    printUnlockedViewerMessage:
+      '{month} {year} has not been locked yet for {name}. Please ask an administrator to lock it first.',
+    printUnlockedHasErrors:
+      'This month still has validation errors that must be resolved before locking.',
+    lockAndPrint: 'Lock month & print',
   },
   payroll: {
     title: 'Payroll – Monthly Summary',

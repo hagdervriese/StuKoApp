@@ -1,6 +1,6 @@
 {
   "name": "stukoapp",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "Open-source multi-employee working-time & wage-hour account management (Stundenkonto-Verwaltung) for small businesses",
   "license": "MIT",

@@ -166,6 +166,7 @@ export function TimesheetView({
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<ValidationIssue[]>([]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [printLockModalOpen, setPrintLockModalOpen] = useState(false);
 
   useEffect(() => {
     if (!selectedEmployeeId) {
@@ -175,6 +176,7 @@ export function TimesheetView({
     let cancelled = false;
     setErrorBanner(null);
     setSaveMessage(null);
+    setPrintLockModalOpen(false);
     api
       .getEmployeeYear(selectedEmployeeId, year)
       .then((data) => {
@@ -321,6 +323,23 @@ export function TimesheetView({
     }
   };
 
+  const handlePrintClick = () => {
+    if (!liveMonth) return;
+    if (isLocked) {
+      window.print();
+      return;
+    }
+    setPrintLockModalOpen(true);
+  };
+
+  const handleLockAndPrint = async () => {
+    const ok = await handleSave(true);
+    if (ok) {
+      setPrintLockModalOpen(false);
+      setTimeout(() => window.print(), 80);
+    }
+  };
+
   if (employees.length === 0) {
     return <div className="card">{ui.timesheet.noEmployees}</div>;
   }
@@ -422,7 +441,7 @@ export function TimesheetView({
               )}
               <button
                 className="btn"
-                onClick={() => window.print()}
+                onClick={handlePrintClick}
                 disabled={!liveMonth}
               >
                 {ui.timesheet.printStatement}
@@ -853,6 +872,45 @@ export function TimesheetView({
                     {formatDecimal(round2(liveMonth.overtimeAccount.closingBalance), locale)} h
                   </span>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+        {printLockModalOpen && yearData && (
+          <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
+            <div className="modal-card">
+              <h3>{ui.timesheet.printUnlockedTitle}</h3>
+              <p style={{ margin: '0 0 14px', color: 'var(--muted)' }}>
+                {(isAdmin
+                  ? ui.timesheet.printUnlockedMessage
+                  : ui.timesheet.printUnlockedViewerMessage
+                )
+                  .replace('{month}', getMonthName(month, locale))
+                  .replace('{year}', String(year))
+                  .replace('{name}', `${yearData.employee.lastName}, ${yearData.employee.firstName}`)}
+              </p>
+              {(hasParseErrors || hardErrors.length > 0) && (
+                <div className="alert alert-error">{ui.timesheet.printUnlockedHasErrors}</div>
+              )}
+              <div className="modal-actions">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={saving || hasParseErrors || hardErrors.length > 0}
+                    onClick={() => void handleLockAndPrint()}
+                  >
+                    {ui.timesheet.lockAndPrint}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={saving}
+                  onClick={() => setPrintLockModalOpen(false)}
+                >
+                  {t.common.cancel}
+                </button>
               </div>
             </div>
           </div>
