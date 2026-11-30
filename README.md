@@ -1,6 +1,12 @@
+<p align="left">
+  <img src="assets/stukoapp.png" width="84" alt="StuKoApp" align="left" style="margin-right: 16px;" />
+</p>
+
 # StuKoApp
 
 **Open-source working-time & wage-hour account management (*Stundenkonto-Verwaltung*) for small businesses (20–50 employees).**
+
+<br clear="left"/>
 
 Runs as a lightweight self-hosted server with a clean web frontend on **Windows** and **Linux** (single-PC or office LAN), with full **German (`de`)** and **English (`en`)** support.
 
