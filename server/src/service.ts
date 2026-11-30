@@ -30,6 +30,7 @@ export interface EmployeeYearResponse {
   employee: EmployeeRecord;
   year: number;
   openingSource: 'explicit' | 'carried_over' | 'default';
+  hasPriorYearData: boolean;
   contracts: ContractHistoryRecord[];
   holidays: HolidayDefinition[];
   monthLocks: Record<number, boolean>;
@@ -292,10 +293,12 @@ export class StuKoService {
     if (!result) return null;
     const settings = this.db.getSettings();
     const holidays = getHolidaysForYear(year, settings.federalState, settings.customHolidays);
+    const hasPriorYearData = this.db.getLatestYearWithDataBefore(employeeId, year) !== null;
     return {
       employee: result.employee,
       year,
       openingSource: result.openingSource,
+      hasPriorYearData,
       contracts: result.contracts,
       holidays,
       monthLocks: result.monthLocks,

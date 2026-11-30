@@ -67,6 +67,7 @@ export interface EmployeeYearData {
   employee: EmployeeItem;
   year: number;
   openingSource: 'explicit' | 'carried_over' | 'default';
+  hasPriorYearData: boolean;
   contracts: ContractItem[];
   holidays: HolidayDefinition[];
   monthLocks: Record<number, boolean>;
@@ -192,6 +193,7 @@ export class ApiError extends Error {
     public readonly code: string,
     public readonly issues?: ValidationIssue[],
     public readonly affectedCount?: number,
+    public readonly data?: Record<string, unknown>,
   ) {
     super(code);
   }
@@ -208,9 +210,13 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
   });
   if (!res.ok) {
-    let body: { error?: string; issues?: ValidationIssue[]; affectedCount?: number } = {};
+    let body: Record<string, unknown> & {
+      error?: string;
+      issues?: ValidationIssue[];
+      affectedCount?: number;
+    } = {};
     try {
-      body = (await res.json()) as {
+      body = (await res.json()) as Record<string, unknown> & {
         error?: string;
         issues?: ValidationIssue[];
         affectedCount?: number;
@@ -223,6 +229,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
       body.error ?? 'REQUEST_FAILED',
       body.issues,
       body.affectedCount,
+      body,
     );
   }
   return (await res.json()) as T;
@@ -315,6 +322,8 @@ export const api = {
       active: boolean;
       entryDate: string | null;
       exitDate: string | null;
+      confirmNegativeBalanceExit?: boolean;
+      adminPassword?: string;
     },
   ) =>
     request<{ employee: EmployeeItem }>(`/api/employees/${id}`, {

@@ -38,12 +38,14 @@ export interface UiStrings {
     printStatement: string;
     unsavedChanges: string;
     applyStandardPayout: string;
+    applyFinalSettlement: string;
     dailyFactorInfo: string;
     printUnlockedTitle: string;
     printUnlockedMessage: string;
     printUnlockedViewerMessage: string;
     printUnlockedHasErrors: string;
     lockAndPrint: string;
+    lockRequiresPayout: string;
   };
   payroll: {
     title: string;
@@ -63,6 +65,7 @@ export interface UiStrings {
     openingAuto: string;
     openingExplicit: string;
     openingDefault: string;
+    openingReadOnlyHint: string;
     resetOpeningAuto: string;
     saveOpening: string;
     openingVacation: string;
@@ -107,6 +110,10 @@ export interface UiStrings {
     vacationBelowMinWarning: string;
     vacationAccrualHint: string;
     showInactiveToggle: string;
+    exitPositiveBalanceError: string;
+    exitNegativeBalanceWarning: string;
+    exitNegativeOverrideLabel: string;
+    exitNegativeOverrideBtn: string;
   };
   wageGroups: {
     title: string;
@@ -278,6 +285,7 @@ const DE: UiStrings = {
     printStatement: 'Abrechnung drucken (2 Seiten)',
     unsavedChanges: 'Ungespeicherte Änderungen',
     applyStandardPayout: 'Regel übernehmen',
+    applyFinalSettlement: 'Schlussabrechnung (Konto auf 0)',
     dailyFactorInfo: 'Tagesfaktor Urlaub/Krank',
     printUnlockedTitle: 'Monat noch nicht abgeschlossen',
     printUnlockedMessage:
@@ -287,6 +295,8 @@ const DE: UiStrings = {
     printUnlockedHasErrors:
       'Der Monat enthält noch Eingabefehler und kann erst nach deren Behebung abgeschlossen werden.',
     lockAndPrint: 'Monat abschließen & drucken',
+    lockRequiresPayout:
+      'Monatsabschluss nicht möglich: Die ausgezahlten Stunden müssen größer als 0 sein.',
   },
   payroll: {
     title: 'Lohnbuchhaltung – Monatsübersicht',
@@ -307,6 +317,8 @@ const DE: UiStrings = {
     openingAuto: 'Automatisch aus Vorjahr übernommen',
     openingExplicit: 'Manuell hinterlegt / fixiert',
     openingDefault: 'Kein Vorjahr vorhanden (Standard 0)',
+    openingReadOnlyHint:
+      'Schreibgeschützt: Da ein Vorjahr in StuKoApp vorliegt, werden die Anfangsbestände zur rechtssicheren Nachvollziehbarkeit automatisch übernommen und können nicht manuell überschrieben oder genullt werden.',
     resetOpeningAuto: 'Wieder automatisch aus Vorjahr übernehmen',
     saveOpening: 'Überträge speichern',
     openingVacation: 'Urlaub Vorjahr (h)',
@@ -354,6 +366,12 @@ const DE: UiStrings = {
       'Hinweis ({from}): {vacDays} Urlaubstage/Jahr unterschreiten den gesetzlichen Mindesturlaub von 4 Wochen ({minDays} Tage bei {minDays} Arbeitstagen/Monat).',
     vacationAccrualHint: '{yearHours} h/Jahr · {monthHours} h/Monat',
     showInactiveToggle: 'Ausgeschiedene anzeigen ({count})',
+    exitPositiveBalanceError:
+      'Ausscheiden nicht möglich: Der Mitarbeiter hat für {year} noch ein offenes Guthaben von {total} h ({value}). Bitte zuerst im letzten Monat über „Schlussabrechnung (Konto auf 0)“ vollständig auszahlen.',
+    exitNegativeBalanceWarning:
+      'Hinweis: Der Mitarbeiter hat für {year} noch {total} h Minusstunden. Empfehlung: Minusstunden im letzten Monat über das Feld „Bonus“ sauber dokumentiert auf 0,00 h ausgleichen, damit eine Lohnabrechnung nicht zu einer Forderung wird. Alternativ können Sie das Ausscheiden mit Minusstunden unten per Administrator-Passwort freigeben.',
+    exitNegativeOverrideLabel: 'Administrator-Passwort zur Ausscheiden-Freigabe trotz Minusstunden',
+    exitNegativeOverrideBtn: 'Trotz Minusstunden als ausgeschieden speichern',
   },
   wageGroups: {
     title: 'Lohngruppen',
@@ -525,6 +543,7 @@ const EN: UiStrings = {
     printStatement: 'Print Statement (2 Pages)',
     unsavedChanges: 'Unsaved changes',
     applyStandardPayout: 'Use default',
+    applyFinalSettlement: 'Final settlement (zero balance)',
     dailyFactorInfo: 'Daily credit (Vac./Sick)',
     printUnlockedTitle: 'Month Not Locked Yet',
     printUnlockedMessage:
@@ -534,6 +553,8 @@ const EN: UiStrings = {
     printUnlockedHasErrors:
       'This month still has validation errors that must be resolved before locking.',
     lockAndPrint: 'Lock month & print',
+    lockRequiresPayout:
+      'Cannot lock month: Paid hours must be greater than 0.',
   },
   payroll: {
     title: 'Payroll – Monthly Summary',
@@ -554,6 +575,8 @@ const EN: UiStrings = {
     openingAuto: 'Automatically carried over from prior year',
     openingExplicit: 'Manually configured / pinned',
     openingDefault: 'No prior year data (default 0)',
+    openingReadOnlyHint:
+      'Read-only: Because prior-year data exists in StuKoApp, opening balances are carried over automatically for audit integrity and cannot be manually overwritten or zeroed.',
     resetOpeningAuto: 'Reset to automatic carry-over',
     saveOpening: 'Save Opening Balances',
     openingVacation: 'Prior Vacation (h)',
@@ -601,6 +624,12 @@ const EN: UiStrings = {
       'Notice ({from}): {vacDays} vacation days/year is below the statutory 4-week minimum ({minDays} days for {minDays} workdays/month).',
     vacationAccrualHint: '{yearHours} h/yr · {monthHours} h/mo',
     showInactiveToggle: 'Show inactive ({count})',
+    exitPositiveBalanceError:
+      'Cannot mark as inactive: This employee still has a positive balance of {total} h ({value}) in {year}. Please settle all remaining hours to 0.00 h via "Final settlement" in their last monthly timesheet first.',
+    exitNegativeBalanceWarning:
+      'Notice: This employee still has {total} h negative balance in {year}. Recommendation: Clear negative hours cleanly via the "Bonus" field in their final month so the final payslip does not create a claim. Alternatively, you may authorize exiting with negative hours below using your administrator password.',
+    exitNegativeOverrideLabel: 'Administrator password to authorize exit with negative hours',
+    exitNegativeOverrideBtn: 'Mark inactive despite negative hours',
   },
   wageGroups: {
     title: 'Wage Groups',

@@ -164,10 +164,16 @@ export function AnnualOverviewView({
                   : ui.overview.openingDefault}
             </span>
           </h3>
+          {data.hasPriorYearData && (
+            <div className="field-hint" style={{ marginBottom: 10 }}>
+              {ui.overview.openingReadOnlyHint}
+            </div>
+          )}
           <div className="form-grid" style={{ alignItems: 'end' }}>
             <div className="field">
               <label>{ui.overview.openingVacation}</label>
               <input
+                disabled={data.hasPriorYearData}
                 value={openVac}
                 onChange={(e) => {
                   setOpenVac(e.target.value);
@@ -178,6 +184,7 @@ export function AnnualOverviewView({
             <div className="field">
               <label>{ui.overview.openingOvertime}</label>
               <input
+                disabled={data.hasPriorYearData}
                 value={openOt}
                 onChange={(e) => {
                   setOpenOt(e.target.value);
@@ -188,6 +195,7 @@ export function AnnualOverviewView({
             <div className="field">
               <label>{ui.overview.openingWage}</label>
               <input
+                disabled={data.hasPriorYearData}
                 value={openWage}
                 onChange={(e) => {
                   setOpenWage(e.target.value);
@@ -197,10 +205,12 @@ export function AnnualOverviewView({
             </div>
             <div className="field">
               <div className="toolbar-group">
-                <button className="btn btn-primary" onClick={handleSaveOpening}>
-                  {ui.overview.saveOpening}
-                </button>
-                {data.openingSource === 'explicit' && (
+                {!data.hasPriorYearData && (
+                  <button className="btn btn-primary" onClick={handleSaveOpening}>
+                    {ui.overview.saveOpening}
+                  </button>
+                )}
+                {data.openingSource === 'explicit' && data.hasPriorYearData && (
                   <button
                     type="button"
                     className="btn"

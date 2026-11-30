@@ -846,6 +846,22 @@ export class StuKoDatabase {
     return row?.max_year !== null && row?.max_year !== undefined ? Number(row.max_year) : null;
   }
 
+  getLatestYearWithData(employeeId: number): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(yr) AS max_year FROM (
+           SELECT year AS yr FROM month_records WHERE employee_id = ?
+           UNION ALL
+           SELECT CAST(substr(date, 1, 4) AS INTEGER) AS yr FROM daily_entries
+             WHERE employee_id = ?
+           UNION ALL
+           SELECT year AS yr FROM year_opening_balances WHERE employee_id = ?
+         )`,
+      )
+      .get(employeeId, employeeId, employeeId) as { max_year?: number | null } | undefined;
+    return row?.max_year !== null && row?.max_year !== undefined ? Number(row.max_year) : null;
+  }
+
   saveMonthData(
     employeeId: number,
     year: number,

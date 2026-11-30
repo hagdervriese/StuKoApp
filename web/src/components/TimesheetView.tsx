@@ -253,16 +253,22 @@ export function TimesheetView({
         setErrorBanner(t.validation.INVALID_TIME_OF_DAY);
         return false;
       }
+      const nextLocked = lockAfterSave ?? isLocked;
+      const parsedPayout = Number(payoutTarget.replace(',', '.')) || 0;
+      if (nextLocked && !(parsedPayout > 0)) {
+        setErrorBanner(ui.timesheet.lockRequiresPayout);
+        return false;
+      }
       setSaving(true);
       setErrorBanner(null);
       setServerErrors([]);
       setSaveMessage(null);
       try {
         const updated = await api.saveMonth(selectedEmployeeId, year, month, {
-          payoutTargetHours: Number(payoutTarget.replace(',', '.')) || 0,
+          payoutTargetHours: parsedPayout,
           kugHours: Number(kugHours.replace(',', '.')) || 0,
           bonusHours: Number(bonusHours.replace(',', '.')) || 0,
-          isLocked: lockAfterSave ?? isLocked,
+          isLocked: nextLocked,
           days: entries,
         });
         setYearData(updated);
@@ -274,7 +280,10 @@ export function TimesheetView({
         if (err instanceof ApiError && err.issues) {
           setServerErrors(err.issues);
         } else {
-          setErrorBanner(err instanceof Error ? err.message : String(err));
+          const msg = err instanceof Error ? err.message : String(err);
+          setErrorBanner(
+            msg.includes('LOCK_REQUIRES_PAYOUT') ? ui.timesheet.lockRequiresPayout : msg,
+          );
         }
         return false;
       } finally {
@@ -294,6 +303,7 @@ export function TimesheetView({
       isLocked,
       entries,
       ui.timesheet.savedOk,
+      ui.timesheet.lockRequiresPayout,
     ],
   );
 
@@ -717,16 +727,84 @@ export function TimesheetView({
                       }}
                     />
                     {!readOnly && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => {
-                          setPayoutTarget(String(liveMonth.contract.standardPayoutHours));
-                          setDirty(true);
-                        }}
-                      >
-                        {ui.timesheet.applyStandardPayout} ({liveMonth.contract.standardPayoutHours})
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setPayoutTarget(String(liveMonth.contract.standardPayoutHours));
+                            setDirty(true);
+                          }}
+                        >
+                          {ui.timesheet.applyStandardPayout} ({liveMonth.contract.standardPayoutHours})
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            if (!yearData) return;
+                            const prevMonth =
+                              month > 1 ? yearData.calculation.months[month - 2] : null;
+                            const carryIn = {
+                              previousVacationHours: prevMonth
+                                ? prevMonth.vacationAccount.closingBalance
+                                : yearData.calculation.openingBalances.vacationHours,
+                              previousOvertimeHours: prevMonth
+                                ? prevMonth.overtimeAccount.closingBalance
+                                : yearData.calculation.openingBalances.overtimeHours,
+                              previousHourlyWage: prevMonth
+                                ? prevMonth.contract.hourlyWage
+                                : yearData.calculation.openingBalances.previousHourlyWage,
+                              janFebVacationAccrual:
+                                (yearData.calculation.months[0]?.vacationAccount.accrual ?? 0) +
+                                (yearData.calculation.months[1]?.vacationAccount.accrual ?? 0),
+                            };
+                            const kugVal = Number(kugHours.replace(',', '.')) || 0;
+                            const bonusVal = Number(bonusHours.replace(',', '.')) || 0;
+                            const probe = calculateMonth(
+                              {
+                                year,
+                                month,
+                                contract: liveMonth.contract,
+                                payoutTargetHours: Math.max(
+                                  liveMonth.contract.targetHours,
+                                  1,
+                                ),
+                                kugHours: kugVal,
+                                bonusHours: bonusVal,
+                                days: entries,
+                              },
+                              carryIn,
+                              settings,
+                            );
+                            let exactPayout = round2(
+                              probe.payout.targetHours + probe.totalAccountBalance,
+                            );
+                            if (exactPayout > 0) {
+                              const verify = calculateMonth(
+                                {
+                                  year,
+                                  month,
+                                  contract: liveMonth.contract,
+                                  payoutTargetHours: exactPayout,
+                                  kugHours: kugVal,
+                                  bonusHours: bonusVal,
+                                  days: entries,
+                                },
+                                carryIn,
+                                settings,
+                              );
+                              if (Math.abs(verify.totalAccountBalance) > 0.005) {
+                                exactPayout = round2(exactPayout + verify.totalAccountBalance);
+                              }
+                            }
+                            setPayoutTarget(String(Math.max(0, exactPayout)));
+                            setDirty(true);
+                          }}
+                        >
+                          {ui.timesheet.applyFinalSettlement}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -876,45 +954,52 @@ export function TimesheetView({
             </div>
           </div>
         )}
-        {printLockModalOpen && yearData && (
-          <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
-            <div className="modal-card">
-              <h3>{ui.timesheet.printUnlockedTitle}</h3>
-              <p style={{ margin: '0 0 14px', color: 'var(--muted)' }}>
-                {(isAdmin
-                  ? ui.timesheet.printUnlockedMessage
-                  : ui.timesheet.printUnlockedViewerMessage
-                )
-                  .replace('{month}', getMonthName(month, locale))
-                  .replace('{year}', String(year))
-                  .replace('{name}', `${yearData.employee.lastName}, ${yearData.employee.firstName}`)}
-              </p>
-              {(hasParseErrors || hardErrors.length > 0) && (
-                <div className="alert alert-error">{ui.timesheet.printUnlockedHasErrors}</div>
-              )}
-              <div className="modal-actions">
-                {isAdmin && (
+        {printLockModalOpen && yearData && (() => {
+          const parsedPayout = Number(payoutTarget.replace(',', '.')) || 0;
+          const missingPayout = !(parsedPayout > 0);
+          return (
+            <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
+              <div className="modal-card">
+                <h3>{ui.timesheet.printUnlockedTitle}</h3>
+                <p style={{ margin: '0 0 14px', color: 'var(--muted)' }}>
+                  {(isAdmin
+                    ? ui.timesheet.printUnlockedMessage
+                    : ui.timesheet.printUnlockedViewerMessage
+                  )
+                    .replace('{month}', getMonthName(month, locale))
+                    .replace('{year}', String(year))
+                    .replace('{name}', `${yearData.employee.lastName}, ${yearData.employee.firstName}`)}
+                </p>
+                {(hasParseErrors || hardErrors.length > 0) && (
+                  <div className="alert alert-error">{ui.timesheet.printUnlockedHasErrors}</div>
+                )}
+                {missingPayout && (
+                  <div className="alert alert-error">{ui.timesheet.lockRequiresPayout}</div>
+                )}
+                <div className="modal-actions">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={saving || hasParseErrors || hardErrors.length > 0 || missingPayout}
+                      onClick={() => void handleLockAndPrint()}
+                    >
+                      {ui.timesheet.lockAndPrint}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="btn btn-primary"
-                    disabled={saving || hasParseErrors || hardErrors.length > 0}
-                    onClick={() => void handleLockAndPrint()}
+                    className="btn"
+                    disabled={saving}
+                    onClick={() => setPrintLockModalOpen(false)}
                   >
-                    {ui.timesheet.lockAndPrint}
+                    {t.common.cancel}
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={saving}
-                  onClick={() => setPrintLockModalOpen(false)}
-                >
-                  {t.common.cancel}
-                </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Hidden on screen, printed cleanly as 2 A4 pages */}

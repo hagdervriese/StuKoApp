@@ -238,6 +238,22 @@ describe('@stukoapp/server API integration', () => {
     expect(badSave.json().error).toBe('VALIDATION_FAILED');
     expect(badSave.json().issues[0].code).toBe('NEGATIVE_PAUSE');
 
+    // Attempt to lock a month with 0 paid hours -> must be rejected with 400 LOCK_REQUIRES_PAYOUT
+    const zeroPayoutLock = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/months/2025/3`,
+      headers: { cookie },
+      payload: {
+        payoutTargetHours: 0,
+        kugHours: 0,
+        bonusHours: 0,
+        isLocked: true,
+        days: [],
+      },
+    });
+    expect(zeroPayoutLock.statusCode).toBe(400);
+    expect(zeroPayoutLock.json().error).toBe('LOCK_REQUIRES_PAYOUT');
+
     // Valid save + lock
     const goodSave = await app.inject({
       method: 'PUT',
@@ -722,6 +738,16 @@ describe('@stukoapp/server API integration', () => {
     expect(yr2025.json().calculation.openingBalances.vacationHours).toBe(42.5);
     expect(yr2025.json().calculation.openingBalances.overtimeHours).toBe(18.25);
 
+    // 2025 has prior year 2024 -> manual overwrite via PUT /opening must be blocked (409 PRIOR_YEAR_EXISTS)
+    const blockedOverwrite = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/years/2025/opening`,
+      headers: { cookie },
+      payload: { vacationHours: 0, overtimeHours: 0, previousHourlyWage: 13.5 },
+    });
+    expect(blockedOverwrite.statusCode).toBe(409);
+    expect(blockedOverwrite.json().error).toBe('PRIOR_YEAR_EXISTS');
+
     // Resetting explicit 2025 opening balances switches back to automatic carry-over from 2024
     const resetRes = await app.inject({
       method: 'DELETE',
@@ -1158,5 +1184,118 @@ describe('@stukoapp/server API integration', () => {
       headers: { cookie },
     });
     expect(yrRes.statusCode).toBe(404);
+  });
+
+  it('enforces exit balance rules (blocks positive balance, requires admin password for negative balance)', async () => {
+    ctx = await createApp({ dbPath: ':memory:' });
+    const { app } = ctx;
+
+    const setupRes = await app.inject({
+      method: 'POST',
+      url: '/api/setup',
+      payload: {
+        companyName: 'Exit Test GmbH',
+        username: 'admin',
+        password: 'adminpass123',
+      },
+    });
+    const cookie = extractSessionCookie(setupRes.headers['set-cookie']);
+
+    // Create employee with +25h positive opening balance in 2025
+    const empRes = await app.inject({
+      method: 'POST',
+      url: '/api/employees',
+      headers: { cookie },
+      payload: {
+        personnelNumber: '401',
+        lastName: 'Austritt',
+        firstName: 'Eva',
+        openingBalances: {
+          year: 2025,
+          vacationHours: 10,
+          overtimeHours: 15,
+          previousHourlyWage: 14,
+        },
+      },
+    });
+    expect(empRes.statusCode).toBe(201);
+    const empId = empRes.json().employee.id as number;
+
+    // 1) Positive balance (+25h) -> hard block (409 OPEN_POSITIVE_BALANCE_ON_EXIT)
+    const posBlock = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}`,
+      headers: { cookie },
+      payload: {
+        personnelNumber: '401',
+        lastName: 'Austritt',
+        firstName: 'Eva',
+        active: false,
+        exitDate: '2025-03-31',
+      },
+    });
+    expect(posBlock.statusCode).toBe(409);
+    expect(posBlock.json().error).toBe('OPEN_POSITIVE_BALANCE_ON_EXIT');
+    expect(posBlock.json().totalHours).toBe(25);
+
+    // 2) Set opening balance to negative (-10h) in first year (allowed since no prior year exists)
+    const negOpen = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}/years/2025/opening`,
+      headers: { cookie },
+      payload: { vacationHours: 0, overtimeHours: -10, previousHourlyWage: 14 },
+    });
+    expect(negOpen.statusCode).toBe(200);
+
+    // Without override -> 409 NEGATIVE_BALANCE_ON_EXIT
+    const negBlock = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}`,
+      headers: { cookie },
+      payload: {
+        personnelNumber: '401',
+        lastName: 'Austritt',
+        firstName: 'Eva',
+        active: false,
+        exitDate: '2025-03-31',
+      },
+    });
+    expect(negBlock.statusCode).toBe(409);
+    expect(negBlock.json().error).toBe('NEGATIVE_BALANCE_ON_EXIT');
+
+    // With wrong password -> 403 INVALID_ADMIN_PASSWORD
+    const negWrongPw = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}`,
+      headers: { cookie },
+      payload: {
+        personnelNumber: '401',
+        lastName: 'Austritt',
+        firstName: 'Eva',
+        active: false,
+        exitDate: '2025-03-31',
+        confirmNegativeBalanceExit: true,
+        adminPassword: 'wrong',
+      },
+    });
+    expect(negWrongPw.statusCode).toBe(403);
+
+    // With valid admin password -> 200 OK
+    const negOk = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${empId}`,
+      headers: { cookie },
+      payload: {
+        personnelNumber: '401',
+        lastName: 'Austritt',
+        firstName: 'Eva',
+        active: false,
+        exitDate: '2025-03-31',
+        confirmNegativeBalanceExit: true,
+        adminPassword: 'adminpass123',
+      },
+    });
+    expect(negOk.statusCode).toBe(200);
+    expect(negOk.json().employee.active).toBe(false);
   });
 });

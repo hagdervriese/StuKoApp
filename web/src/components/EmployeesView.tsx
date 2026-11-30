@@ -7,6 +7,7 @@ import {
 } from '@stukoapp/core';
 import { formatCurrency, formatDecimal, getMonthName, getTranslations } from '@stukoapp/i18n';
 import {
+  ApiError,
   api,
   type ContractItem,
   type EmployeeItem,
@@ -86,6 +87,11 @@ export function EmployeesView({
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [negativeExitPrompt, setNegativeExitPrompt] = useState<{
+    year: number;
+    totalHours: number;
+  } | null>(null);
+  const [negativeExitPassword, setNegativeExitPassword] = useState('');
 
   // New/Edit profile form state
   const currentYear = new Date().getFullYear();
@@ -131,6 +137,8 @@ export function EmployeesView({
     setActive(emp.active);
     setEntryDate(emp.entryDate ?? '');
     setExitDate(emp.exitDate ?? '');
+    setNegativeExitPrompt(null);
+    setNegativeExitPassword('');
     setError(null);
   };
 
@@ -159,65 +167,102 @@ export function EmployeesView({
     setError(null);
   };
 
-  const saveProfileInternal = useCallback(async (): Promise<boolean> => {
-    setError(null);
-    try {
-      if (editingEmp) {
-        await api.updateEmployee(editingEmp.id, {
-          personnelNumber: pnr,
-          lastName,
-          firstName,
-          active,
-          entryDate: entryDate || null,
-          exitDate: exitDate || null,
-        });
-        setEditingEmp(null);
-      } else {
-        await api.createEmployee({
-          personnelNumber: pnr,
-          lastName,
-          firstName,
-          active,
-          entryDate: entryDate || null,
-          exitDate: exitDate || null,
-          initialContract: {
-            effectiveFrom: `${currentYear}-01`,
-            targetHours: Number(initTarget.replace(',', '.')) || 160,
-            workdaysPerMonth: Number(initDays.replace(',', '.')) || 20,
-            dailyHours: Number(initDailyHours.replace(',', '.')) || 8,
-            annualVacationDays: Number(initAnnualVacDays.replace(',', '.')) || 20,
-            hourlyWage: Number(initWage.replace(',', '.')) || 13.5,
-            standardPayoutHours: Number(initPayout.replace(',', '.')) || 160,
-            wageGroupId: initWageGroupId,
-          },
-        });
-        setShowNew(false);
+  const saveProfileInternal = useCallback(
+    async (overrideOpts?: { confirmNegativeBalanceExit?: boolean; adminPassword?: string }): Promise<boolean> => {
+      setError(null);
+      try {
+        if (editingEmp) {
+          await api.updateEmployee(editingEmp.id, {
+            personnelNumber: pnr,
+            lastName,
+            firstName,
+            active,
+            entryDate: entryDate || null,
+            exitDate: exitDate || null,
+            confirmNegativeBalanceExit: overrideOpts?.confirmNegativeBalanceExit,
+            adminPassword: overrideOpts?.adminPassword,
+          });
+          setEditingEmp(null);
+          setNegativeExitPrompt(null);
+          setNegativeExitPassword('');
+        } else {
+          await api.createEmployee({
+            personnelNumber: pnr,
+            lastName,
+            firstName,
+            active,
+            entryDate: entryDate || null,
+            exitDate: exitDate || null,
+            initialContract: {
+              effectiveFrom: `${currentYear}-01`,
+              targetHours: Number(initTarget.replace(',', '.')) || 160,
+              workdaysPerMonth: Number(initDays.replace(',', '.')) || 20,
+              dailyHours: Number(initDailyHours.replace(',', '.')) || 8,
+              annualVacationDays: Number(initAnnualVacDays.replace(',', '.')) || 20,
+              hourlyWage: Number(initWage.replace(',', '.')) || 13.5,
+              standardPayoutHours: Number(initPayout.replace(',', '.')) || 160,
+              wageGroupId: initWageGroupId,
+            },
+          });
+          setShowNew(false);
+        }
+        setProfileDirty(false);
+        await onRefresh();
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError) {
+          if (err.code === 'OPEN_POSITIVE_BALANCE_ON_EXIT') {
+            setNegativeExitPrompt(null);
+            const yr = String(err.data?.year ?? currentYear);
+            const total = formatDecimal(Number(err.data?.totalHours ?? 0), locale);
+            const val = formatCurrency(Number(err.data?.totalValue ?? 0), locale, currency);
+            setError(
+              ui.employees.exitPositiveBalanceError
+                .replace('{year}', yr)
+                .replace('{total}', total)
+                .replace('{value}', val),
+            );
+            return false;
+          }
+          if (err.code === 'NEGATIVE_BALANCE_ON_EXIT') {
+            const yr = Number(err.data?.year ?? currentYear);
+            const totalH = Number(err.data?.totalHours ?? 0);
+            setNegativeExitPrompt({ year: yr, totalHours: totalH });
+            setNegativeExitPassword('');
+            return false;
+          }
+          if (err.code === 'INVALID_ADMIN_PASSWORD') {
+            setError(ui.employees.deleteInvalidPassword);
+            return false;
+          }
+        }
+        setError(err instanceof Error ? err.message : String(err));
+        return false;
       }
-      setProfileDirty(false);
-      await onRefresh();
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return false;
-    }
-  }, [
-    editingEmp,
-    pnr,
-    lastName,
-    firstName,
-    active,
-    entryDate,
-    exitDate,
-    currentYear,
-    initTarget,
-    initDays,
-    initDailyHours,
-    initAnnualVacDays,
-    initWageGroupId,
-    initWage,
-    initPayout,
-    onRefresh,
-  ]);
+    },
+    [
+      editingEmp,
+      pnr,
+      lastName,
+      firstName,
+      active,
+      entryDate,
+      exitDate,
+      currentYear,
+      initTarget,
+      initDays,
+      initDailyHours,
+      initAnnualVacDays,
+      initWageGroupId,
+      initWage,
+      initPayout,
+      onRefresh,
+      locale,
+      currency,
+      ui.employees.exitPositiveBalanceError,
+      ui.employees.deleteInvalidPassword,
+    ],
+  );
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -570,6 +615,41 @@ export function EmployeesView({
               );
             })()}
 
+            {negativeExitPrompt && editingEmp && !active && (
+              <div className="alert alert-warning" style={{ marginTop: 12 }}>
+                <div style={{ marginBottom: 10 }}>
+                  {ui.employees.exitNegativeBalanceWarning
+                    .replace('{year}', String(negativeExitPrompt.year))
+                    .replace('{total}', formatDecimal(negativeExitPrompt.totalHours, locale))}
+                </div>
+                <div className="form-grid" style={{ alignItems: 'end' }}>
+                  <div className="field">
+                    <label>{ui.employees.exitNegativeOverrideLabel}</label>
+                    <input
+                      type="password"
+                      value={negativeExitPassword}
+                      onChange={(e) => setNegativeExitPassword(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={!negativeExitPassword}
+                      onClick={() =>
+                        void saveProfileInternal({
+                          confirmNegativeBalanceExit: true,
+                          adminPassword: negativeExitPassword,
+                        })
+                      }
+                    >
+                      {ui.employees.exitNegativeOverrideBtn}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="toolbar-group" style={{ marginTop: 14 }}>
               <button type="submit" className="btn btn-primary">
                 {t.common.save}
@@ -589,6 +669,8 @@ export function EmployeesView({
                 onClick={() => {
                   setShowNew(false);
                   setEditingEmp(null);
+                  setNegativeExitPrompt(null);
+                  setNegativeExitPassword('');
                   setProfileDirty(false);
                 }}
               >

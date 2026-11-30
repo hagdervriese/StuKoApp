@@ -667,7 +667,8 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
   });
 
   app.put('/api/employees/:id', async (req, reply) => {
-    if (!requireAdmin(req, reply)) return;
+    const admin = requireAdmin(req, reply);
+    if (!admin) return;
     const id = Number((req.params as { id: string }).id);
     const body = req.body as {
       personnelNumber?: string;
@@ -676,16 +677,70 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       active?: boolean;
       entryDate?: string | null;
       exitDate?: string | null;
+      confirmNegativeBalanceExit?: boolean;
+      adminPassword?: string;
     };
     if (!body.personnelNumber?.trim() || !body.lastName?.trim() || !body.firstName?.trim()) {
       return reply.code(400).send({ error: 'INVALID_EMPLOYEE_DATA' });
     }
+
+    const existing = db.getEmployee(id);
+    if (!existing) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    const nextActive = body.active ?? true;
+    // When marking an active employee as inactive/exited, check remaining hour balance:
+    // - Positive balance (> 0): hard block (must be paid out in final settlement first)
+    // - Negative balance (< 0): warn & recommend Bonus/Ausgleich, allow override only with admin password
+    if (existing.active && !nextActive) {
+      const exitYearMatch =
+        typeof body.exitDate === 'string' ? /^(\d{4})-\d{2}-\d{2}$/.exec(body.exitDate.trim()) : null;
+      const checkYear = exitYearMatch
+        ? Number(exitYearMatch[1])
+        : (db.getLatestYearWithData(id) ?? new Date().getFullYear());
+      const yr = service.computeEmployeeYear(id, checkYear);
+      if (yr) {
+        const vac = Math.round(yr.calculation.closingVacationHours * 100) / 100;
+        const ot = Math.round(yr.calculation.closingOvertimeHours * 100) / 100;
+        const total = Math.round(yr.calculation.closingTotalHours * 100) / 100;
+        const totalValue = yr.calculation.closingTotalValue;
+
+        if (total > 0.01) {
+          return reply.code(409).send({
+            error: 'OPEN_POSITIVE_BALANCE_ON_EXIT',
+            year: checkYear,
+            vacationHours: vac,
+            overtimeHours: ot,
+            totalHours: total,
+            totalValue,
+          });
+        }
+        if (total < -0.01) {
+          if (body.confirmNegativeBalanceExit) {
+            const adminPassword = typeof body.adminPassword === 'string' ? body.adminPassword : '';
+            const foundAdmin = db.getUserWithHashByUsername(admin.username);
+            if (!foundAdmin || !adminPassword || !verifyPassword(adminPassword, foundAdmin.passwordHash)) {
+              return reply.code(403).send({ error: 'INVALID_ADMIN_PASSWORD' });
+            }
+          } else {
+            return reply.code(409).send({
+              error: 'NEGATIVE_BALANCE_ON_EXIT',
+              year: checkYear,
+              vacationHours: vac,
+              overtimeHours: ot,
+              totalHours: total,
+              totalValue,
+            });
+          }
+        }
+      }
+    }
+
     try {
       const updated = db.updateEmployee(id, {
         personnelNumber: body.personnelNumber,
         lastName: body.lastName,
         firstName: body.firstName,
-        active: body.active ?? true,
+        active: nextActive,
         entryDate: body.entryDate ?? null,
         exitDate: body.exitDate ?? null,
       });
@@ -750,6 +805,12 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     const id = Number(params.id);
     const year = Number(params.year);
     if (!db.getEmployee(id)) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    // Audit integrity: once a prior year exists in StuKoApp, opening balances may not be
+    // manually overwritten or zeroed out — they must carry over from the prior year.
+    if (db.getLatestYearWithDataBefore(id, year) !== null) {
+      return reply.code(409).send({ error: 'PRIOR_YEAR_EXISTS' });
+    }
 
     const body = req.body as YearOpeningBalances;
     const opening = db.upsertOpeningBalances(id, year, {
@@ -841,6 +902,10 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     const kugHours = Number(body.kugHours ?? 0);
     const bonusHours = Number(body.bonusHours ?? 0);
     const isLocked = Boolean(body.isLocked);
+
+    if (isLocked && !(payoutTargetHours > 0)) {
+      return reply.code(400).send({ error: 'LOCK_REQUIRES_PAYOUT' });
+    }
 
     // Validate before saving — hard errors (e.g. NEGATIVE_PAUSE) are rejected!
     const settings = db.getSettings();
