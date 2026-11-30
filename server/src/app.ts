@@ -981,6 +981,55 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
 
   // --- Single-Employee Calc (.ods) Import ---
 
+  const nextYearMonthStr = (year: number, month: number): string => {
+    if (month >= 12) return `${String(year + 1).padStart(4, '0')}-01`;
+    return `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}`;
+  };
+
+  const computeFirstOpenImportMonth = (
+    parsed: Awaited<ReturnType<typeof parseStuKoOds>>,
+    mode: 'full_year' | 'opening_next_year',
+    existingEmployeeId?: number | null,
+  ): string => {
+    const now = new Date();
+    const currentYm = `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const candidates: string[] = [currentYm];
+
+    if (mode === 'opening_next_year') {
+      candidates.push(`${String(parsed.year + 1).padStart(4, '0')}-01`);
+    } else {
+      let lastFilled = 0;
+      for (const m of parsed.months) {
+        if (m.hasActivity && m.month > lastFilled) lastFilled = m.month;
+      }
+      if (lastFilled > 0) {
+        candidates.push(nextYearMonthStr(parsed.year, lastFilled));
+      } else {
+        candidates.push(`${String(parsed.year).padStart(4, '0')}-01`);
+      }
+    }
+
+    if (existingEmployeeId) {
+      const row = db.db
+        .prepare(
+          'SELECT year, month FROM month_records WHERE employee_id = ? AND is_locked = 1 ORDER BY year DESC, month DESC LIMIT 1',
+        )
+        .get(existingEmployeeId) as { year: number; month: number } | undefined;
+      if (row) {
+        candidates.push(nextYearMonthStr(Number(row.year), Number(row.month)));
+      }
+    }
+
+    candidates.sort();
+    return candidates[candidates.length - 1]!;
+  };
+
+  const findDefaultMindestlohnGroupId = (): number | null => {
+    const groups = db.listWageGroups();
+    const match = groups.find((g) => g.name.trim().toLowerCase() === 'mindestlohn');
+    return match ? match.id : null;
+  };
+
   app.post('/api/import/ods/preview', async (req, reply) => {
     if (!requireAdmin(req, reply)) return;
     const body = req.body as { fileBase64?: string };
@@ -994,6 +1043,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       const existing = db
         .listEmployees(true)
         .find((e) => e.personnelNumber === parsed.personnelNumber);
+      const defaultMode = parsed.filledMonthsCount > 0 ? 'full_year' : 'opening_next_year';
       return {
         preview: parsed,
         existingEmployee: existing
@@ -1004,6 +1054,12 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
               firstName: existing.firstName,
             }
           : null,
+        suggestedWageGroupId: findDefaultMindestlohnGroupId(),
+        suggestedWageGroupEffectiveFrom: computeFirstOpenImportMonth(
+          parsed,
+          defaultMode,
+          existing?.id ?? null,
+        ),
       };
     } catch (err) {
       return reply
@@ -1023,6 +1079,8 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       attachToEmployeeId?: number | null;
       lockImportedMonths?: boolean;
       pinCalcClosingForNextYear?: boolean;
+      wageGroupId?: number | null;
+      wageGroupEffectiveFrom?: string;
     };
 
     if (!body.fileBase64) {
@@ -1068,9 +1126,42 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       }
     }
 
+    // Resolve optional automatic wage group switch (e.g. Mindestlohn from first non-past open month)
+    let resolvedWageGroupId: number | null = null;
+    if (body.wageGroupId !== undefined) {
+      if (body.wageGroupId !== null) {
+        const wg = db.getWageGroup(Number(body.wageGroupId));
+        if (!wg) return reply.code(400).send({ error: 'INVALID_WAGE_GROUP' });
+        resolvedWageGroupId = wg.id;
+      }
+    }
+    const wgEffectiveFrom =
+      typeof body.wageGroupEffectiveFrom === 'string' &&
+      /^\d{4}-\d{2}$/.test(body.wageGroupEffectiveFrom.trim())
+        ? body.wageGroupEffectiveFrom.trim()
+        : computeFirstOpenImportMonth(parsed, mode, body.attachToEmployeeId ?? null);
+
     // Merge contracts without clobbering other years when attaching to existing employee
     const existingContracts = db.listContracts(employeeId);
     const contractMap = new Map(existingContracts.map((c) => [c.effectiveFrom, c]));
+
+    const applyWageGroupRow = () => {
+      if (resolvedWageGroupId === null) return;
+      const base = parsed.nextYearContract;
+      const dailyHours =
+        base.workdaysPerMonth > 0
+          ? Math.round((base.targetHours / base.workdaysPerMonth) * 100) / 100
+          : 8;
+      contractMap.set(wgEffectiveFrom, {
+        ...base,
+        effectiveFrom: wgEffectiveFrom,
+        dailyHours,
+        annualVacationDays: base.workdaysPerMonth,
+        id: 0,
+        employeeId,
+        wageGroupId: resolvedWageGroupId,
+      });
+    };
 
     if (mode === 'opening_next_year') {
       contractMap.set(parsed.nextYearContract.effectiveFrom, {
@@ -1079,6 +1170,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
         employeeId,
         wageGroupId: null,
       });
+      applyWageGroupRow();
       db.replaceContracts(
         employeeId,
         Array.from(contractMap.values()).sort((a, b) =>
@@ -1102,6 +1194,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     for (const c of parsed.contracts) {
       contractMap.set(c.effectiveFrom, { ...c, id: 0, employeeId, wageGroupId: null });
     }
+    applyWageGroupRow();
     db.replaceContracts(
       employeeId,
       Array.from(contractMap.values()).sort((a, b) =>

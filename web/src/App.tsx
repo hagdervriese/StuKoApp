@@ -380,16 +380,16 @@ export function App() {
             {ui.nav.timesheet}
           </button>
           <button
-            className={`nav-btn ${tab === 'payroll' ? 'active' : ''}`}
-            onClick={() => switchTab('payroll')}
-          >
-            {ui.nav.payroll}
-          </button>
-          <button
             className={`nav-btn ${tab === 'overview' ? 'active' : ''}`}
             onClick={() => switchTab('overview')}
           >
             {ui.nav.overview}
+          </button>
+          <button
+            className={`nav-btn ${tab === 'payroll' ? 'active' : ''}`}
+            onClick={() => switchTab('payroll')}
+          >
+            {ui.nav.payroll}
           </button>
           <button
             className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}

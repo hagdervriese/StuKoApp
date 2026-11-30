@@ -72,6 +72,9 @@ export function EmployeesView({
 
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showInactive, setShowInactive] = useState<boolean>(
+    () => localStorage.getItem('stukoapp_show_inactive') === '1',
+  );
   const [importSuccess, setImportSuccess] = useState(false);
   const [editingEmp, setEditingEmp] = useState<EmployeeItem | null>(null);
   const [contractsEmp, setContractsEmp] = useState<EmployeeItem | null>(null);
@@ -303,6 +306,8 @@ export function EmployeesView({
   }, [onDirtyStateChange]);
 
   const activeEmployees = employees.filter((e) => e.active);
+  const inactiveCount = employees.length - activeEmployees.length;
+  const visibleEmployees = showInactive ? employees : activeEmployees;
   const doneCount = activeEmployees.filter((e) => monthRows.get(e.id)?.isLocked).length;
   const openCount = Math.max(0, activeEmployees.length - doneCount);
 
@@ -312,14 +317,41 @@ export function EmployeesView({
         <div className="toolbar">
           <div>
             <h2 style={{ margin: 0 }}>{ui.employees.title}</h2>
-            {activeEmployees.length > 0 && (
-              <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className={`badge ${openCount === 0 ? 'badge-ok' : 'badge-warn'}`}>
-                  {ui.employees.progressSummary
-                    .replace('{done}', String(doneCount))
-                    .replace('{total}', String(activeEmployees.length))
-                    .replace('{open}', String(openCount))}
-                </span>
+            {(activeEmployees.length > 0 || inactiveCount > 0) && (
+              <div style={{ marginTop: 6, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                {activeEmployees.length > 0 && (
+                  <span className={`badge ${openCount === 0 ? 'badge-ok' : 'badge-warn'}`}>
+                    {ui.employees.progressSummary
+                      .replace('{done}', String(doneCount))
+                      .replace('{total}', String(activeEmployees.length))
+                      .replace('{open}', String(openCount))}
+                  </span>
+                )}
+                {inactiveCount > 0 && (
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 13,
+                      color: 'var(--muted)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={showInactive}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setShowInactive(next);
+                        localStorage.setItem('stukoapp_show_inactive', next ? '1' : '0');
+                      }}
+                    />
+                    <span>
+                      {ui.employees.showInactiveToggle.replace('{count}', String(inactiveCount))}
+                    </span>
+                  </label>
+                )}
               </div>
             )}
           </div>
@@ -385,6 +417,7 @@ export function EmployeesView({
 
         {showImport && isAdmin && (
           <OdsImportPanel
+            wageGroups={wageGroups}
             currency={currency}
             locale={locale}
             onClose={() => setShowImport(false)}
@@ -910,7 +943,7 @@ export function EmployeesView({
               </tr>
             </thead>
             <tbody>
-              {employees.map((emp) => {
+              {visibleEmployees.map((emp) => {
                 const latest = emp.contracts[emp.contracts.length - 1];
                 const mRow = monthRows.get(emp.id);
                 return (

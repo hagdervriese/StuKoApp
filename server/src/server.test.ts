@@ -648,7 +648,10 @@ describe('@stukoapp/server API integration', () => {
       payload: { fileBase64 },
     });
     expect(prevRes.statusCode).toBe(200);
-    const preview = prevRes.json().preview;
+    const prevJson = prevRes.json();
+    const preview = prevJson.preview;
+    expect(prevJson.suggestedWageGroupId).toBeGreaterThan(0);
+    expect(prevJson.suggestedWageGroupEffectiveFrom).toMatch(/^\d{4}-\d{2}$/);
     expect(preview.year).toBe(2024);
     expect(preview.personnelNumber).toBe('305');
     expect(preview.lastName).toBe('Muster');
@@ -662,7 +665,7 @@ describe('@stukoapp/server API integration', () => {
       ),
     ).toBe(true);
 
-    // Commit full_year with Calc closing pinned for 2025
+    // Commit full_year with Calc closing pinned for 2025 + auto Mindestlohn switch from 2026-11
     const commitRes = await app.inject({
       method: 'POST',
       url: '/api/import/ods/commit',
@@ -675,12 +678,14 @@ describe('@stukoapp/server API integration', () => {
         firstName: 'Clara',
         lockImportedMonths: true,
         pinCalcClosingForNextYear: true,
+        wageGroupId: prevJson.suggestedWageGroupId,
+        wageGroupEffectiveFrom: '2026-11',
       },
     });
     expect(commitRes.statusCode).toBe(201);
     const empId = commitRes.json().employeeId;
 
-    // 2024 January is locked and has 14h worked (8h + 6h preserved!)
+    // 2024 January is locked, has 14h worked, and keeps historical Calc wage (13.50)
     const yr2024 = await app.inject({
       method: 'GET',
       url: `/api/employees/${empId}/years/2024`,
@@ -689,7 +694,22 @@ describe('@stukoapp/server API integration', () => {
     expect(yr2024.statusCode).toBe(200);
     expect(yr2024.json().monthLocks[1]).toBe(true);
     expect(yr2024.json().calculation.months[0].totals.workHours).toBe(14);
+    expect(yr2024.json().calculation.months[0].contract.hourlyWage).toBe(13.5);
     expect(yr2024.json().calculation.hasErrors).toBe(false);
+
+    // From 2026-11 onward, employee is automatically assigned to Mindestlohn (13.90 EUR)
+    const payrollNov2026 = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/payroll/2026/11',
+        headers: { cookie },
+      })
+    ).json();
+    const rowNov = payrollNov2026.rows.find(
+      (r: { employeeId: number }) => r.employeeId === empId,
+    );
+    expect(rowNov.wageGroupName).toBe('Mindestlohn');
+    expect(rowNov.hourlyWage).toBe(13.9);
 
     // 2025 starts at exact pinned Calc closing balances (42.5h + 18.25h)
     const yr2025 = await app.inject({

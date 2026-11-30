@@ -106,6 +106,7 @@ export interface UiStrings {
     hoursMismatchWarning: string;
     vacationBelowMinWarning: string;
     vacationAccrualHint: string;
+    showInactiveToggle: string;
   };
   wageGroups: {
     title: string;
@@ -151,6 +152,10 @@ export interface UiStrings {
     importing: string;
     successMessage: string;
     invalidFile: string;
+    wageGroupSwitchLabel: string;
+    wageGroupKeepCalc: string;
+    wageGroupEffectiveFromLabel: string;
+    wageGroupSwitchHint: string;
   };
   settings: {
     savedOk: string;
@@ -348,6 +353,7 @@ const DE: UiStrings = {
     vacationBelowMinWarning:
       'Hinweis ({from}): {vacDays} Urlaubstage/Jahr unterschreiten den gesetzlichen Mindesturlaub von 4 Wochen ({minDays} Tage bei {minDays} Arbeitstagen/Monat).',
     vacationAccrualHint: '{yearHours} h/Jahr · {monthHours} h/Monat',
+    showInactiveToggle: 'Ausgeschiedene anzeigen ({count})',
   },
   wageGroups: {
     title: 'Lohngruppen',
@@ -393,6 +399,10 @@ const DE: UiStrings = {
     importing: 'Importiere…',
     successMessage: 'Mitarbeiter erfolgreich importiert!',
     invalidFile: 'Die Datei konnte nicht als gültige StuKo-Calc-Tabelle (.ods) gelesen werden.',
+    wageGroupSwitchLabel: 'Lohngruppe ab neuem Monat',
+    wageGroupKeepCalc: 'Beibehalten (individueller Stundenlohn aus Calc)',
+    wageGroupEffectiveFromLabel: 'Gültig ab (JJJJ-MM)',
+    wageGroupSwitchHint: 'Historische/abgeschlossene Monate behalten ihren Calc-Lohn; ab dem ersten offenen Monat gilt automatisch die gewählte Lohngruppe.',
   },
   settings: {
     savedOk: 'Einstellungen gespeichert.',
@@ -590,6 +600,7 @@ const EN: UiStrings = {
     vacationBelowMinWarning:
       'Notice ({from}): {vacDays} vacation days/year is below the statutory 4-week minimum ({minDays} days for {minDays} workdays/month).',
     vacationAccrualHint: '{yearHours} h/yr · {monthHours} h/mo',
+    showInactiveToggle: 'Show inactive ({count})',
   },
   wageGroups: {
     title: 'Wage Groups',
@@ -635,6 +646,10 @@ const EN: UiStrings = {
     importing: 'Importing…',
     successMessage: 'Employee imported successfully!',
     invalidFile: 'Could not read this file as a valid StuKo Calc spreadsheet (.ods).',
+    wageGroupSwitchLabel: 'Wage group from next open month',
+    wageGroupKeepCalc: 'Keep individual hourly wage from Calc',
+    wageGroupEffectiveFromLabel: 'Effective from (YYYY-MM)',
+    wageGroupSwitchHint: 'Historical/locked months keep their Calc wage; from the first non-past open month onward, the selected wage group applies automatically.',
   },
   settings: {
     savedOk: 'Settings saved.',

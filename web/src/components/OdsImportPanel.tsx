@@ -1,10 +1,16 @@
 import { useState } from 'react';
 import { formatMinutesAsHHMM, type Locale } from '@stukoapp/core';
 import { formatCurrency, formatDecimal, getTranslations } from '@stukoapp/i18n';
-import { api, type OdsImportWarning, type OdsPreviewResponse } from '../api.js';
+import {
+  api,
+  type OdsImportWarning,
+  type OdsPreviewResponse,
+  type WageGroupItem,
+} from '../api.js';
 import { getUiStrings } from '../uiText.js';
 
 interface OdsImportPanelProps {
+  wageGroups: WageGroupItem[];
   currency: string;
   locale: Locale;
   onImported: (importedYear: number, employeeId: number) => Promise<void>;
@@ -12,6 +18,7 @@ interface OdsImportPanelProps {
 }
 
 export function OdsImportPanel({
+  wageGroups,
   currency,
   locale,
   onImported,
@@ -35,6 +42,8 @@ export function OdsImportPanel({
   const [mode, setMode] = useState<'full_year' | 'opening_next_year'>('full_year');
   const [lockMonths, setLockMonths] = useState(true);
   const [pinClosing, setPinClosing] = useState(true);
+  const [wageGroupId, setWageGroupId] = useState<number | null>(null);
+  const [wageGroupEffectiveFrom, setWageGroupEffectiveFrom] = useState('');
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -61,6 +70,8 @@ export function OdsImportPanel({
         setMode(res.preview.filledMonthsCount > 0 ? 'full_year' : 'opening_next_year');
         setLockMonths(true);
         setPinClosing(Math.abs(res.preview.balanceDifferenceHours) >= 0.01);
+        setWageGroupId(res.suggestedWageGroupId ?? null);
+        setWageGroupEffectiveFrom(res.suggestedWageGroupEffectiveFrom ?? '');
       } catch {
         setError(o.invalidFile);
       } finally {
@@ -110,6 +121,8 @@ export function OdsImportPanel({
         attachToEmployeeId: attachExisting ? (previewData.existingEmployee?.id ?? null) : null,
         lockImportedMonths: lockMonths,
         pinCalcClosingForNextYear: pinClosing,
+        wageGroupId,
+        wageGroupEffectiveFrom: wageGroupId !== null ? wageGroupEffectiveFrom : undefined,
       });
       await onImported(res.importedYear, res.employeeId);
     } catch (err) {
@@ -313,6 +326,48 @@ export function OdsImportPanel({
               </span>
             </label>
           </div>
+
+          {wageGroups.length > 0 && (
+            <div
+              className="card"
+              style={{ background: '#ffffff', marginBottom: 14, padding: 12 }}
+            >
+              <div className="form-grid" style={{ alignItems: 'end' }}>
+                <div className="field">
+                  <label>{o.wageGroupSwitchLabel}</label>
+                  <select
+                    value={wageGroupId === null ? '' : String(wageGroupId)}
+                    onChange={(e) =>
+                      setWageGroupId(e.target.value === '' ? null : Number(e.target.value))
+                    }
+                  >
+                    <option value="">{o.wageGroupKeepCalc}</option>
+                    {wageGroups.map((wg) => (
+                      <option key={wg.id} value={wg.id}>
+                        {wg.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {wageGroupId !== null && (
+                  <div className="field">
+                    <label>{o.wageGroupEffectiveFromLabel}</label>
+                    <input
+                      required
+                      pattern="\d{4}-\d{2}"
+                      placeholder="2026-11"
+                      style={{ width: 120 }}
+                      value={wageGroupEffectiveFrom}
+                      onChange={(e) => setWageGroupEffectiveFrom(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="field-hint" style={{ marginTop: 6 }}>
+                {o.wageGroupSwitchHint}
+              </div>
+            </div>
+          )}
 
           <div className="toolbar-group">
             <button type="submit" className="btn btn-primary" disabled={importing}>

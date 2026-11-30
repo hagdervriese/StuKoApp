@@ -140,6 +140,8 @@ export interface OdsPreviewResponse {
     lastName: string;
     firstName: string;
   } | null;
+  suggestedWageGroupId: number | null;
+  suggestedWageGroupEffectiveFrom: string;
 }
 
 export interface AutostartStatus {
@@ -389,6 +391,8 @@ export const api = {
     attachToEmployeeId?: number | null;
     lockImportedMonths: boolean;
     pinCalcClosingForNextYear: boolean;
+    wageGroupId?: number | null;
+    wageGroupEffectiveFrom?: string;
   }) =>
     request<{ employeeId: number; importedYear: number; mode: string }>('/api/import/ods/commit', {
       method: 'POST',
