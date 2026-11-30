@@ -434,7 +434,13 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       ? alias.charAt(0).toUpperCase() + alias.slice(1)
       : 'StuKoApp';
 
-    const content = `[InternetShortcut]\r\nURL=${url}\r\n`;
+    const content = [
+      '[InternetShortcut]',
+      `URL=${url}`,
+      `IconFile=${url}/favicon.ico`,
+      'IconIndex=0',
+      '',
+    ].join('\r\n');
     return reply
       .header('Content-Type', 'application/internet-shortcut; charset=utf-8')
       .header('Content-Disposition', `attachment; filename="${fileLabel}.url"`)

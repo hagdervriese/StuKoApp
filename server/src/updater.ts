@@ -295,6 +295,8 @@ export async function applyGitHubUpdate(options: {
       'StuKoApp-starten.sh',
       'StuKoApp-stoppen.bat',
       'StuKoApp-stoppen.sh',
+      'StuKoApp.ico',
+      'stukoapp.png',
     ];
     for (const file of filesToUpdate) {
       const src = path.join(candidateRoot, file);
