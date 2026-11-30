@@ -856,6 +856,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       kugHours?: number;
       bonusHours?: number;
       isLocked?: boolean;
+      isFinalSettlement?: boolean;
       unlockOnly?: boolean;
       days?: DailyEntryInput[];
     };
@@ -874,6 +875,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
         kugHours: existingMeta.kugHours,
         bonusHours: existingMeta.bonusHours,
         isLocked: false,
+        isFinalSettlement: existingMeta.isFinalSettlement,
         days: existingDays,
       });
       return service.computeEmployeeYear(employeeId, year);
@@ -902,6 +904,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     const kugHours = Number(body.kugHours ?? 0);
     const bonusHours = Number(body.bonusHours ?? 0);
     const isLocked = Boolean(body.isLocked);
+    const isFinalSettlement = Boolean(body.isFinalSettlement);
 
     if (isLocked && !(payoutTargetHours > 0)) {
       return reply.code(400).send({ error: 'LOCK_REQUIRES_PAYOUT' });
@@ -917,7 +920,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       service.getWageGroupMap(),
     );
     const validationCheck = calculateMonth(
-      { year, month, contract, payoutTargetHours, kugHours, bonusHours, days },
+      { year, month, contract, payoutTargetHours, kugHours, bonusHours, isFinalSettlement, days },
       {
         previousVacationHours: 0,
         previousOvertimeHours: 0,
@@ -937,6 +940,7 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       kugHours,
       bonusHours,
       isLocked,
+      isFinalSettlement,
       days,
     });
 

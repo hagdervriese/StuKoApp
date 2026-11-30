@@ -361,6 +361,7 @@ export const api = {
       kugHours: number;
       bonusHours: number;
       isLocked: boolean;
+      isFinalSettlement?: boolean;
       unlockOnly?: boolean;
       days: DailyEntryInput[];
     },

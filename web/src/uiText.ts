@@ -39,6 +39,7 @@ export interface UiStrings {
     unsavedChanges: string;
     applyStandardPayout: string;
     applyFinalSettlement: string;
+    finalSettlementActiveLabel: string;
     dailyFactorInfo: string;
     printUnlockedTitle: string;
     printUnlockedMessage: string;
@@ -286,6 +287,7 @@ const DE: UiStrings = {
     unsavedChanges: 'Ungespeicherte Änderungen',
     applyStandardPayout: 'Regel übernehmen',
     applyFinalSettlement: 'Schlussabrechnung (Konto auf 0)',
+    finalSettlementActiveLabel: 'Schlussabrechnung aktiv (Resturlaub als Urlaubsabgeltung auszahlen)',
     dailyFactorInfo: 'Tagesfaktor Urlaub/Krank',
     printUnlockedTitle: 'Monat noch nicht abgeschlossen',
     printUnlockedMessage:
@@ -544,6 +546,7 @@ const EN: UiStrings = {
     unsavedChanges: 'Unsaved changes',
     applyStandardPayout: 'Use default',
     applyFinalSettlement: 'Final settlement (zero balance)',
+    finalSettlementActiveLabel: 'Final settlement active (pay remaining vacation as vacation pay)',
     dailyFactorInfo: 'Daily credit (Vac./Sick)',
     printUnlockedTitle: 'Month Not Locked Yet',
     printUnlockedMessage:

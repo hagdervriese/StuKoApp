@@ -185,6 +185,8 @@ export interface MonthInput {
   kugHours: number;
   /** Positive bonus hours credited directly to the overtime account */
   bonusHours: number;
+  /** When true (final settlement on exit), remaining vacation account hours are paid out as vacation pay instead of overtime */
+  isFinalSettlement?: boolean;
   /** Daily entries for days in this month */
   days: DailyEntryInput[];
 }
@@ -297,6 +299,7 @@ export interface OvertimeAccountMonth {
 export interface MonthCalculationResult {
   year: number;
   month: number;
+  isFinalSettlement: boolean;
   contract: MonthlyContractTerms;
   /** Daily factor in minutes = (targetHours / workdaysPerMonth) * 60 */
   dailyFactorMinutes: number;

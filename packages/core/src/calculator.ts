@@ -362,12 +362,30 @@ export function calculateMonth(
     });
   }
 
+  // Vacation account accrual (needed before step 4 so final settlement can settle full vacation balance)
+  // Monthly accrual = annual vacation hours / 12 (statutory 4 weeks = workdaysPerMonth * dailyHours)
+  const vacPrev = carryIn.previousVacationHours;
+  const annualVacationHours =
+    input.contract.annualVacationDays !== undefined && input.contract.annualVacationDays >= 0
+      ? input.contract.annualVacationDays * effectiveDailyHours
+      : input.contract.targetHours;
+  const vacAccrual = payoutTarget > 0 ? annualVacationHours / 12 : 0;
+
   // 4) Vacation hours paid (capped by remaining payout target)
+  // In final settlement mode (Schlussabrechnung), the employee's full remaining positive
+  // vacation balance is paid out as vacation pay (Urlaubsabgeltung) rather than deducted from overtime.
+  const isFinalSettlement = Boolean(input.isFinalSettlement);
   const remainingForVacation = Math.max(
     0,
     payoutTarget - kugHours - workedPaidHours - sickPaidHours,
   );
-  const vacationPaidHours = Math.min(vacationAccruedHours, remainingForVacation);
+  const availableVacationForSettlement = isFinalSettlement
+    ? Math.max(0, vacPrev + vacAccrual)
+    : 0;
+  const maxVacationPayout = isFinalSettlement
+    ? Math.max(vacationAccruedHours, availableVacationForSettlement)
+    : vacationAccruedHours;
+  const vacationPaidHours = Math.min(maxVacationPayout, remainingForVacation);
 
   if (vacationPaidHours + BALANCE_EPSILON < vacationAccruedHours) {
     notices.push({
@@ -398,13 +416,6 @@ export function calculateMonth(
   const wageChanged = carryIn.previousHourlyWage !== hourlyWage;
 
   // Vacation account: NEVER reduced on wage increase (§ 11 Abs. 1 S. 2 BUrlG)
-  // Monthly accrual = annual vacation hours / 12 (statutory 4 weeks = workdaysPerMonth * dailyHours)
-  const vacPrev = carryIn.previousVacationHours;
-  const annualVacationHours =
-    input.contract.annualVacationDays !== undefined && input.contract.annualVacationDays >= 0
-      ? input.contract.annualVacationDays * effectiveDailyHours
-      : input.contract.targetHours;
-  const vacAccrual = payoutTarget > 0 ? annualVacationHours / 12 : 0;
   const vacHoursTaken = normalizeZero(-vacationPaidHours);
 
   let vacRolloverOut = 0;
@@ -431,6 +442,7 @@ export function calculateMonth(
   return {
     year: input.year,
     month: input.month,
+    isFinalSettlement,
     contract: input.contract,
     dailyFactorMinutes,
     days,

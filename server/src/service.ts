@@ -272,6 +272,7 @@ export class StuKoService {
         payoutTargetHours: meta ? meta.payoutTargetHours : 0,
         kugHours: meta ? meta.kugHours : 0,
         bonusHours: meta ? meta.bonusHours : 0,
+        isFinalSettlement: meta ? meta.isFinalSettlement : false,
         days,
       });
     }

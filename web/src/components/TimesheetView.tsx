@@ -161,6 +161,7 @@ export function TimesheetView({
   const [payoutTarget, setPayoutTarget] = useState<string>('0');
   const [kugHours, setKugHours] = useState<string>('0');
   const [bonusHours, setBonusHours] = useState<string>('0');
+  const [isFinalSettlement, setIsFinalSettlement] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -187,6 +188,7 @@ export function TimesheetView({
         setPayoutTarget(String(mRes?.payout.targetHours ?? 0));
         setKugHours(String(mRes?.payout.kugHours ?? 0));
         setBonusHours(String(mRes?.overtimeAccount.bonus ?? 0));
+        setIsFinalSettlement(Boolean(mRes?.isFinalSettlement));
         setDirty(false);
         setServerErrors([]);
       })
@@ -221,6 +223,7 @@ export function TimesheetView({
         payoutTargetHours: Number(payoutTarget.replace(',', '.')) || 0,
         kugHours: Number(kugHours.replace(',', '.')) || 0,
         bonusHours: Number(bonusHours.replace(',', '.')) || 0,
+        isFinalSettlement,
         days: entries,
       },
       {
@@ -237,7 +240,7 @@ export function TimesheetView({
       },
       settings,
     );
-  }, [yearData, year, month, payoutTarget, kugHours, bonusHours, entries, settings]);
+  }, [yearData, year, month, payoutTarget, kugHours, bonusHours, isFinalSettlement, entries, settings]);
 
   const updateRow = (index: number, patch: Partial<EditableDayRow>) => {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
@@ -269,6 +272,7 @@ export function TimesheetView({
           kugHours: Number(kugHours.replace(',', '.')) || 0,
           bonusHours: Number(bonusHours.replace(',', '.')) || 0,
           isLocked: nextLocked,
+          isFinalSettlement,
           days: entries,
         });
         setYearData(updated);
@@ -301,6 +305,7 @@ export function TimesheetView({
       kugHours,
       bonusHours,
       isLocked,
+      isFinalSettlement,
       entries,
       ui.timesheet.savedOk,
       ui.timesheet.lockRequiresPayout,
@@ -732,6 +737,7 @@ export function TimesheetView({
                           type="button"
                           className="btn btn-sm"
                           onClick={() => {
+                            setIsFinalSettlement(false);
                             setPayoutTarget(String(liveMonth.contract.standardPayoutHours));
                             setDirty(true);
                           }}
@@ -772,6 +778,7 @@ export function TimesheetView({
                                 ),
                                 kugHours: kugVal,
                                 bonusHours: bonusVal,
+                                isFinalSettlement: true,
                                 days: entries,
                               },
                               carryIn,
@@ -789,6 +796,7 @@ export function TimesheetView({
                                   payoutTargetHours: exactPayout,
                                   kugHours: kugVal,
                                   bonusHours: bonusVal,
+                                  isFinalSettlement: true,
                                   days: entries,
                                 },
                                 carryIn,
@@ -798,6 +806,7 @@ export function TimesheetView({
                                 exactPayout = round2(exactPayout + verify.totalAccountBalance);
                               }
                             }
+                            setIsFinalSettlement(true);
                             setPayoutTarget(String(Math.max(0, exactPayout)));
                             setDirty(true);
                           }}
@@ -808,6 +817,31 @@ export function TimesheetView({
                     )}
                   </div>
                 </div>
+                {isFinalSettlement && (
+                  <div className="kv-row">
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12.5,
+                        color: 'var(--accent)',
+                        cursor: readOnly ? 'default' : 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isFinalSettlement}
+                        disabled={readOnly}
+                        onChange={(e) => {
+                          setIsFinalSettlement(e.target.checked);
+                          setDirty(true);
+                        }}
+                      />
+                      <span>{ui.timesheet.finalSettlementActiveLabel}</span>
+                    </label>
+                  </div>
+                )}
                 <div className="kv-row">
                   <span>{t.timesheet.kug}</span>
                   <input

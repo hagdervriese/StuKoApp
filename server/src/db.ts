@@ -66,6 +66,7 @@ export interface MonthMetaRecord {
   kugHours: number;
   bonusHours: number;
   isLocked: boolean;
+  isFinalSettlement: boolean;
   updatedAt: string;
 }
 
@@ -236,6 +237,17 @@ export class StuKoDatabase {
     }
     if (!contractCols.has('annual_vacation_days')) {
       this.db.exec('ALTER TABLE employee_contracts ADD COLUMN annual_vacation_days REAL;');
+    }
+
+    const monthCols = new Set(
+      (
+        this.db.prepare('PRAGMA table_info(month_records)').all() as Array<{ name: string }>
+      ).map((c) => c.name),
+    );
+    if (!monthCols.has('is_final_settlement')) {
+      this.db.exec(
+        'ALTER TABLE month_records ADD COLUMN is_final_settlement INTEGER NOT NULL DEFAULT 0;',
+      );
     }
 
     // Seed default German statutory minimum wage group if no wage groups exist yet
@@ -871,6 +883,7 @@ export class StuKoDatabase {
       kugHours: number;
       bonusHours: number;
       isLocked: boolean;
+      isFinalSettlement?: boolean;
       days: DailyEntryInput[];
     },
   ): void {
@@ -880,13 +893,14 @@ export class StuKoDatabase {
       this.db
         .prepare(
           `INSERT INTO month_records
-            (employee_id, year, month, payout_target_hours, kug_hours, bonus_hours, is_locked, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            (employee_id, year, month, payout_target_hours, kug_hours, bonus_hours, is_locked, is_final_settlement, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
            ON CONFLICT(employee_id, year, month) DO UPDATE SET
              payout_target_hours = excluded.payout_target_hours,
              kug_hours = excluded.kug_hours,
              bonus_hours = excluded.bonus_hours,
              is_locked = excluded.is_locked,
+             is_final_settlement = excluded.is_final_settlement,
              updated_at = datetime('now')`,
         )
         .run(
@@ -897,6 +911,7 @@ export class StuKoDatabase {
           data.kugHours,
           data.bonusHours,
           data.isLocked ? 1 : 0,
+          data.isFinalSettlement ? 1 : 0,
         );
 
       this.db
@@ -1109,6 +1124,7 @@ function mapMonthMeta(row: Record<string, unknown>): MonthMetaRecord {
     kugHours: Number(row.kug_hours),
     bonusHours: Number(row.bonus_hours),
     isLocked: Boolean(row.is_locked),
+    isFinalSettlement: Boolean(row.is_final_settlement),
     updatedAt: String(row.updated_at),
   };
 }

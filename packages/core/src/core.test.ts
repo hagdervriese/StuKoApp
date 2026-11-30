@@ -330,4 +330,46 @@ describe('core business rules & agreed bugfixes', () => {
     expect(res.reconciliation.totalVacationAccrual).toBeCloseTo(180, 6);
     expect(res.reconciliation.isBalanced).toBe(true);
   });
+
+  it('settles vacation and overtime separately in final settlement without negative overtime', () => {
+    // Opening: 40h vacation + 25h overtime; worked 80h in January; accrual = 160/12 = 13.3333h
+    // Vacation payout = 40 + 13.3333 = 53.3333h (in Lohn), Overtime payout = 25h (in Zeitkonto)
+    // Total payout = 80 + 53.3333 + 25 = 158.3333h -> both accounts close at exactly 0.00h!
+    const months = makeEmptyYearInputs(2025);
+    for (let i = 1; i < 12; i++) {
+      months[i]!.payoutTargetHours = 0;
+    }
+    for (let d = 1; d <= 10; d++) {
+      months[0]!.days.push({
+        date: `2025-01-${String(d).padStart(2, '0')}`,
+        shiftStartMinutes: 8 * 60,
+        shiftEndMinutes: 16 * 60,
+        workMinutes: 8 * 60,
+        isVacation: false,
+        isSick: false,
+        holidayMinutes: 0,
+      });
+    }
+    const accrual = 160 / 12;
+    months[0]!.isFinalSettlement = true;
+    months[0]!.payoutTargetHours = 80 + (40 + accrual) + 25;
+
+    const res = calculateYear(
+      2025,
+      { vacationHours: 40, overtimeHours: 25, previousHourlyWage: 13.0 },
+      months,
+      DEFAULT_COMPANY_SETTINGS,
+    );
+    const jan = res.months[0]!;
+    expect(jan.isFinalSettlement).toBe(true);
+    expect(jan.payout.workedHours).toBeCloseTo(80, 6);
+    expect(jan.payout.vacationHours).toBeCloseTo(40 + accrual, 6);
+    expect(jan.payout.overtimeHours).toBeCloseTo(25, 6);
+    expect(jan.vacationAccount.closingBalance).toBeCloseTo(0, 6);
+    expect(jan.overtimeAccount.closingBalance).toBeCloseTo(0, 6);
+    expect(jan.totalAccountBalance).toBeCloseTo(0, 6);
+    expect(jan.payroll.lohnHours).toBeCloseTo(80 + 40 + accrual, 6);
+    expect(jan.payroll.zeitkontoHours).toBeCloseTo(25, 6);
+    expect(res.reconciliation.isBalanced).toBe(true);
+  });
 });
