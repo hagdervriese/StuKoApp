@@ -718,105 +718,106 @@ export function TimesheetView({
                 <h3>{t.timesheet.payoutSection}</h3>
                 <div className="kv-row">
                   <span>{t.overview.paidHours}</span>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <input
-                      type="number"
-                      step="0.25"
-                      min="0"
-                      style={{ width: 90, textAlign: 'right' }}
-                      disabled={readOnly}
-                      value={payoutTarget}
-                      onChange={(e) => {
-                        setPayoutTarget(e.target.value);
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0"
+                    style={{ width: 90, textAlign: 'right' }}
+                    disabled={readOnly}
+                    value={payoutTarget}
+                    onChange={(e) => {
+                      setPayoutTarget(e.target.value);
+                      setDirty(true);
+                    }}
+                  />
+                </div>
+                {!readOnly && (
+                  <div
+                    className="kv-row"
+                    style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap', paddingTop: 2 }}
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setIsFinalSettlement(false);
+                        setPayoutTarget(String(liveMonth.contract.targetHours));
                         setDirty(true);
                       }}
-                    />
-                    {!readOnly && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => {
-                            setIsFinalSettlement(false);
-                            setPayoutTarget(String(liveMonth.contract.standardPayoutHours));
-                            setDirty(true);
-                          }}
-                        >
-                          {ui.timesheet.applyStandardPayout} ({liveMonth.contract.standardPayoutHours})
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => {
-                            if (!yearData) return;
-                            const prevMonth =
-                              month > 1 ? yearData.calculation.months[month - 2] : null;
-                            const carryIn = {
-                              previousVacationHours: prevMonth
-                                ? prevMonth.vacationAccount.closingBalance
-                                : yearData.calculation.openingBalances.vacationHours,
-                              previousOvertimeHours: prevMonth
-                                ? prevMonth.overtimeAccount.closingBalance
-                                : yearData.calculation.openingBalances.overtimeHours,
-                              previousHourlyWage: prevMonth
-                                ? prevMonth.contract.hourlyWage
-                                : yearData.calculation.openingBalances.previousHourlyWage,
-                              janFebVacationAccrual:
-                                (yearData.calculation.months[0]?.vacationAccount.accrual ?? 0) +
-                                (yearData.calculation.months[1]?.vacationAccount.accrual ?? 0),
-                            };
-                            const kugVal = Number(kugHours.replace(',', '.')) || 0;
-                            const bonusVal = Number(bonusHours.replace(',', '.')) || 0;
-                            const probe = calculateMonth(
-                              {
-                                year,
-                                month,
-                                contract: liveMonth.contract,
-                                payoutTargetHours: Math.max(
-                                  liveMonth.contract.targetHours,
-                                  1,
-                                ),
-                                kugHours: kugVal,
-                                bonusHours: bonusVal,
-                                isFinalSettlement: true,
-                                days: entries,
-                              },
-                              carryIn,
-                              settings,
-                            );
-                            let exactPayout = round2(
-                              probe.payout.targetHours + probe.totalAccountBalance,
-                            );
-                            if (exactPayout > 0) {
-                              const verify = calculateMonth(
-                                {
-                                  year,
-                                  month,
-                                  contract: liveMonth.contract,
-                                  payoutTargetHours: exactPayout,
-                                  kugHours: kugVal,
-                                  bonusHours: bonusVal,
-                                  isFinalSettlement: true,
-                                  days: entries,
-                                },
-                                carryIn,
-                                settings,
-                              );
-                              if (Math.abs(verify.totalAccountBalance) > 0.005) {
-                                exactPayout = round2(exactPayout + verify.totalAccountBalance);
-                              }
-                            }
-                            setIsFinalSettlement(true);
-                            setPayoutTarget(String(Math.max(0, exactPayout)));
-                            setDirty(true);
-                          }}
-                        >
-                          {ui.timesheet.applyFinalSettlement}
-                        </button>
-                      </>
-                    )}
+                    >
+                      {ui.timesheet.applyStandardPayout} ({liveMonth.contract.targetHours})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        if (!yearData) return;
+                        const prevMonth =
+                          month > 1 ? yearData.calculation.months[month - 2] : null;
+                        const carryIn = {
+                          previousVacationHours: prevMonth
+                            ? prevMonth.vacationAccount.closingBalance
+                            : yearData.calculation.openingBalances.vacationHours,
+                          previousOvertimeHours: prevMonth
+                            ? prevMonth.overtimeAccount.closingBalance
+                            : yearData.calculation.openingBalances.overtimeHours,
+                          previousHourlyWage: prevMonth
+                            ? prevMonth.contract.hourlyWage
+                            : yearData.calculation.openingBalances.previousHourlyWage,
+                          janFebVacationAccrual:
+                            (yearData.calculation.months[0]?.vacationAccount.accrual ?? 0) +
+                            (yearData.calculation.months[1]?.vacationAccount.accrual ?? 0),
+                        };
+                        const kugVal = Number(kugHours.replace(',', '.')) || 0;
+                        const bonusVal = Number(bonusHours.replace(',', '.')) || 0;
+                        const probe = calculateMonth(
+                          {
+                            year,
+                            month,
+                            contract: liveMonth.contract,
+                            payoutTargetHours: Math.max(
+                              liveMonth.contract.targetHours,
+                              1,
+                            ),
+                            kugHours: kugVal,
+                            bonusHours: bonusVal,
+                            isFinalSettlement: true,
+                            days: entries,
+                          },
+                          carryIn,
+                          settings,
+                        );
+                        let exactPayout = round2(
+                          probe.payout.targetHours + probe.totalAccountBalance,
+                        );
+                        if (exactPayout > 0) {
+                          const verify = calculateMonth(
+                            {
+                              year,
+                              month,
+                              contract: liveMonth.contract,
+                              payoutTargetHours: exactPayout,
+                              kugHours: kugVal,
+                              bonusHours: bonusVal,
+                              isFinalSettlement: true,
+                              days: entries,
+                            },
+                            carryIn,
+                            settings,
+                          );
+                          if (Math.abs(verify.totalAccountBalance) > 0.005) {
+                            exactPayout = round2(exactPayout + verify.totalAccountBalance);
+                          }
+                        }
+                        setIsFinalSettlement(true);
+                        setPayoutTarget(String(Math.max(0, exactPayout)));
+                        setDirty(true);
+                      }}
+                    >
+                      {ui.timesheet.applyFinalSettlement}
+                    </button>
                   </div>
-                </div>
+                )}
                 {isFinalSettlement && (
                   <div className="kv-row">
                     <label
