@@ -221,6 +221,11 @@ export class StuKoDatabase {
         "ALTER TABLE company_settings ADD COLUMN network_alias TEXT NOT NULL DEFAULT '';",
       );
     }
+    if (!settingsCols.has('backup_retention_days')) {
+      this.db.exec(
+        'ALTER TABLE company_settings ADD COLUMN backup_retention_days INTEGER NOT NULL DEFAULT 28;',
+      );
+    }
 
     const contractCols = new Set(
       (
@@ -298,10 +303,15 @@ export class StuKoDatabase {
       headerBgColor: String(row.header_bg_color || '#182334'),
       headerBannerDataUrl: String(row.header_banner_data_url ?? ''),
       networkAlias: String(row.network_alias ?? ''),
+      backupRetentionDays: Math.max(1, Number(row.backup_retention_days ?? 28) || 28),
     };
   }
 
   updateSettings(settings: CompanySettings): CompanySettings {
+    const retentionDays = Math.min(
+      3650,
+      Math.max(1, Math.round(Number(settings.backupRetentionDays ?? 28) || 28)),
+    );
     this.db
       .prepare(
         `UPDATE company_settings SET
@@ -318,7 +328,8 @@ export class StuKoDatabase {
           custom_holidays_json = ?,
           header_bg_color = ?,
           header_banner_data_url = ?,
-          network_alias = ?
+          network_alias = ?,
+          backup_retention_days = ?
         WHERE id = 1`,
       )
       .run(
@@ -336,6 +347,7 @@ export class StuKoDatabase {
         settings.headerBgColor || '#182334',
         settings.headerBannerDataUrl ?? '',
         settings.networkAlias ?? '',
+        retentionDays,
       );
     return this.getSettings();
   }
@@ -965,7 +977,44 @@ export class StuKoDatabase {
     this.db.exec(`VACUUM INTO '${escaped}';`);
   }
 
-  runDailyAutoBackup(backupsDir: string, keepCount = 14): string | null {
+  pruneAutoBackups(backupsDir: string, retentionDays = 28): number {
+    if (!fs.existsSync(backupsDir)) return 0;
+    const days = Math.min(3650, Math.max(1, Math.round(retentionDays || 28)));
+    const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+    const files = fs
+      .readdirSync(backupsDir)
+      .filter((f) => f.startsWith('stukoapp-auto-') && f.endsWith('.db'))
+      .sort()
+      .reverse();
+
+    let removed = 0;
+    // Always keep the newest automatic backup even if retention is very short
+    for (const file of files.slice(1)) {
+      const fullPath = path.join(backupsDir, file);
+      const dateMatch = /^stukoapp-auto-(\d{4}-\d{2}-\d{2})\.db$/.exec(file);
+      let fileMs: number;
+      if (dateMatch) {
+        fileMs = Date.parse(`${dateMatch[1]}T23:59:59Z`);
+      } else {
+        try {
+          fileMs = fs.statSync(fullPath).mtimeMs;
+        } catch {
+          continue;
+        }
+      }
+      if (Number.isFinite(fileMs) && fileMs < cutoffMs) {
+        try {
+          fs.unlinkSync(fullPath);
+          removed += 1;
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+    return removed;
+  }
+
+  runDailyAutoBackup(backupsDir: string, retentionDays = 28): string | null {
     if (this.dbPath === ':memory:') return null;
     fs.mkdirSync(backupsDir, { recursive: true });
     const today = new Date().toISOString().slice(0, 10);
@@ -973,18 +1022,7 @@ export class StuKoDatabase {
     if (!fs.existsSync(target)) {
       this.createBackupSnapshot(target);
     }
-    const files = fs
-      .readdirSync(backupsDir)
-      .filter((f) => f.startsWith('stukoapp-auto-') && f.endsWith('.db'))
-      .sort()
-      .reverse();
-    for (const old of files.slice(keepCount)) {
-      try {
-        fs.unlinkSync(path.join(backupsDir, old));
-      } catch {
-        // ignore cleanup failure
-      }
-    }
+    this.pruneAutoBackups(backupsDir, retentionDays);
     return target;
   }
 

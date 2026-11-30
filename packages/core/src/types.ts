@@ -99,6 +99,8 @@ export interface CompanySettings {
   headerBannerDataUrl?: string;
   /** Optional human-friendly network alias (e.g. "buchhaltung" -> http://buchhaltung.local:8080) */
   networkAlias?: string;
+  /** Retention period in days for automatic daily server backups (default: 28 = 4 weeks) */
+  backupRetentionDays?: number;
 }
 
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
@@ -115,6 +117,7 @@ export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   headerBgColor: '#182334',
   headerBannerDataUrl: '',
   networkAlias: '',
+  backupRetentionDays: 28,
 };
 
 /**

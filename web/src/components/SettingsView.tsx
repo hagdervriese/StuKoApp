@@ -99,6 +99,8 @@ export function SettingsView({
   const [backups, setBackups] = useState<
     Array<{ filename: string; sizeBytes: number; modifiedAt: string }>
   >([]);
+  const [retentionBusy, setRetentionBusy] = useState(false);
+  const [retentionSaved, setRetentionSaved] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
   const [restoreErr, setRestoreErr] = useState<string | null>(null);
@@ -765,11 +767,64 @@ export function SettingsView({
         )}
         {isAdmin && (
           <div style={{ marginTop: 14 }}>
-            <a className="btn btn-primary" href="/api/backup/download">
-              {ui.settings.downloadBackup}
-            </a>
-            <div className="field-hint" style={{ marginTop: 6 }}>
-              {ui.settings.backupHint}
+            <div className="form-grid" style={{ alignItems: 'end' }}>
+              <div className="field">
+                <a
+                  className="btn btn-primary"
+                  href="/api/backup/download"
+                  onClick={() => {
+                    const now = new Date();
+                    const key = `stukoapp_friday_backup_seen_${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                    localStorage.setItem(key, '1');
+                  }}
+                >
+                  {ui.settings.downloadBackup}
+                </a>
+                <span className="field-hint">{ui.settings.backupHint}</span>
+              </div>
+              <div className="field">
+                <label>{ui.settings.backupRetentionLabel}</label>
+                <select
+                  disabled={retentionBusy}
+                  value={String(draft.backupRetentionDays ?? 28)}
+                  onChange={async (e) => {
+                    const days = Number(e.target.value) || 28;
+                    setRetentionBusy(true);
+                    setRetentionSaved(false);
+                    try {
+                      const res = await api.updateSettings({
+                        ...settings,
+                        backupRetentionDays: days,
+                      });
+                      setDraft((prev) => ({
+                        ...prev,
+                        backupRetentionDays: res.settings.backupRetentionDays,
+                      }));
+                      onUpdated(res.settings, {
+                        aliasUrl: res.aliasUrl,
+                        mdnsActive: res.mdnsActive,
+                      });
+                      const bRes = await api.listBackups();
+                      setBackups(bRes.backups);
+                      setRetentionSaved(true);
+                      setTimeout(() => setRetentionSaved(false), 2500);
+                    } finally {
+                      setRetentionBusy(false);
+                    }
+                  }}
+                >
+                  <option value="7">{ui.settings.backupRetention7}</option>
+                  <option value="14">{ui.settings.backupRetention14}</option>
+                  <option value="28">{ui.settings.backupRetention28}</option>
+                  <option value="60">{ui.settings.backupRetention60}</option>
+                  <option value="90">{ui.settings.backupRetention90}</option>
+                  <option value="180">{ui.settings.backupRetention180}</option>
+                  <option value="365">{ui.settings.backupRetention365}</option>
+                </select>
+                <span className="field-hint">
+                  {retentionSaved ? ui.settings.backupRetentionSaved : ui.settings.backupRetentionHint}
+                </span>
+              </div>
             </div>
 
             <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '18px 0 14px' }} />
@@ -789,11 +844,27 @@ export function SettingsView({
             </div>
 
             <div className="field">
-              <label>{ui.settings.restoreLocalTitle}</label>
+              <label>
+                {ui.settings.restoreLocalTitle}{' '}
+                {backups.length > 4 && (
+                  <span className="field-hint" style={{ fontWeight: 400 }}>
+                    {ui.settings.restoreScrollHint.replace('{count}', String(backups.length))}
+                  </span>
+                )}
+              </label>
               {backups.length === 0 ? (
                 <span className="field-hint">{ui.settings.restoreNoLocal}</span>
               ) : (
-                <div className="table-wrap" style={{ marginTop: 4 }}>
+                <div
+                  className="table-wrap"
+                  style={{
+                    marginTop: 4,
+                    maxHeight: 192,
+                    overflowY: 'auto',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                  }}
+                >
                   <table className="data-table">
                     <tbody>
                       {backups.map((b) => (

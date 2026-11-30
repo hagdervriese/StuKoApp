@@ -1298,4 +1298,37 @@ describe('@stukoapp/server API integration', () => {
     expect(negOk.statusCode).toBe(200);
     expect(negOk.json().employee.active).toBe(false);
   });
+
+  it('prunes automatic backups older than backupRetentionDays while keeping recent and manual snapshots', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stukoapp-retention-test-'));
+    const dbPath = path.join(tmpDir, 'data', 'stukoapp.db');
+    const backupsDir = path.join(tmpDir, 'backups');
+    try {
+      const db = new StuKoDatabase(dbPath);
+      expect(db.getSettings().backupRetentionDays).toBe(28);
+      db.updateSettings({ ...db.getSettings(), backupRetentionDays: 14 });
+      expect(db.getSettings().backupRetentionDays).toBe(14);
+
+      fs.mkdirSync(backupsDir, { recursive: true });
+      const today = new Date();
+      const fmt = (daysAgo: number) =>
+        new Date(today.getTime() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+
+      fs.writeFileSync(path.join(backupsDir, `stukoapp-auto-${fmt(0)}.db`), 'new');
+      fs.writeFileSync(path.join(backupsDir, `stukoapp-auto-${fmt(10)}.db`), 'within14');
+      fs.writeFileSync(path.join(backupsDir, `stukoapp-auto-${fmt(30)}.db`), 'old30');
+      fs.writeFileSync(path.join(backupsDir, 'stukoapp-before-restore-2020-01-01.db'), 'safety');
+
+      const removed = db.pruneAutoBackups(backupsDir, 14);
+      expect(removed).toBe(1);
+      const remaining = fs.readdirSync(backupsDir);
+      expect(remaining).toContain(`stukoapp-auto-${fmt(0)}.db`);
+      expect(remaining).toContain(`stukoapp-auto-${fmt(10)}.db`);
+      expect(remaining).not.toContain(`stukoapp-auto-${fmt(30)}.db`);
+      expect(remaining).toContain('stukoapp-before-restore-2020-01-01.db');
+      db.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

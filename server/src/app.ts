@@ -78,7 +78,8 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
 
   if (options.backupsDir && options.dbPath !== ':memory:') {
     try {
-      db.runDailyAutoBackup(options.backupsDir);
+      const retentionDays = db.getSettings().backupRetentionDays ?? 28;
+      db.runDailyAutoBackup(options.backupsDir, retentionDays);
     } catch {
       // non-fatal startup backup failure
     }
@@ -368,6 +369,14 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
         ? sanitizeNetworkAlias(body.networkAlias)
         : (current.networkAlias ?? '');
 
+    const backupRetentionDays = Math.min(
+      3650,
+      Math.max(
+        1,
+        Math.round(Number(body.backupRetentionDays ?? current.backupRetentionDays ?? 28) || 28),
+      ),
+    );
+
     const updated = db.updateSettings({
       ...current,
       ...body,
@@ -386,7 +395,15 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       headerBgColor,
       headerBannerDataUrl,
       networkAlias,
+      backupRetentionDays,
     });
+    if (options.backupsDir && options.dbPath !== ':memory:') {
+      try {
+        db.pruneAutoBackups(options.backupsDir, updated.backupRetentionDays ?? 28);
+      } catch {
+        // non-fatal prune error
+      }
+    }
     syncMdns();
     const portSuffix = port === 80 ? '' : `:${port}`;
     return {

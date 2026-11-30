@@ -39,6 +39,14 @@ export function buildTopbarStyle(bgColor?: string, bannerDataUrl?: string): CSSP
   return { backgroundColor: color };
 }
 
+function getLocalDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function App() {
   const [locale, setLocaleState] = useState<Locale>(getInitialLocale);
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -55,6 +63,7 @@ export function App() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const [modalSaving, setModalSaving] = useState(false);
+  const [fridayBackupModalOpen, setFridayBackupModalOpen] = useState(false);
 
   const registerDirty = useCallback((controller: DirtyController) => {
     dirtyRef.current = controller;
@@ -152,6 +161,17 @@ export function App() {
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
+
+  // Friday morning reminder after first admin login to download a manual backup
+  useEffect(() => {
+    if (!status?.user || status.user.role !== 'admin') return;
+    const now = new Date();
+    if (now.getDay() !== 5) return; // 5 = Friday
+    const key = `stukoapp_friday_backup_seen_${getLocalDateKey()}`;
+    if (!localStorage.getItem(key)) {
+      setFridayBackupModalOpen(true);
+    }
+  }, [status?.user]);
 
   const handleSetup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -528,6 +548,40 @@ export function App() {
         onDiscard={handleModalDiscard}
         onStay={() => setPendingAction(null)}
       />
+
+      {fridayBackupModalOpen && (
+        <div className="modal-backdrop no-print" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <h3>{ui.settings.fridayBackupTitle}</h3>
+            <p style={{ margin: '0 0 18px', color: 'var(--muted)' }}>
+              {ui.settings.fridayBackupMessage}
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  localStorage.setItem(`stukoapp_friday_backup_seen_${getLocalDateKey()}`, '1');
+                  setFridayBackupModalOpen(false);
+                  window.location.assign('/api/backup/download');
+                }}
+              >
+                {ui.settings.fridayBackupDownloadBtn}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  localStorage.setItem(`stukoapp_friday_backup_seen_${getLocalDateKey()}`, '1');
+                  setFridayBackupModalOpen(false);
+                }}
+              >
+                {ui.settings.fridayBackupDismissBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

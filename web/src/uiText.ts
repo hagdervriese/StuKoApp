@@ -202,11 +202,26 @@ export interface UiStrings {
     updateCheckFailed: string;
     downloadBackup: string;
     backupHint: string;
+    backupRetentionLabel: string;
+    backupRetentionHint: string;
+    backupRetentionSaved: string;
+    backupRetention7: string;
+    backupRetention14: string;
+    backupRetention28: string;
+    backupRetention60: string;
+    backupRetention90: string;
+    backupRetention180: string;
+    backupRetention365: string;
     restoreTitle: string;
     restoreUploadLabel: string;
     restoreUploadHint: string;
     restoreLocalTitle: string;
+    restoreScrollHint: string;
     restoreNoLocal: string;
+    fridayBackupTitle: string;
+    fridayBackupMessage: string;
+    fridayBackupDownloadBtn: string;
+    fridayBackupDismissBtn: string;
     restoreButton: string;
     restoreConfirm: string;
     restoreSuccess: string;
@@ -461,11 +476,27 @@ const DE: UiStrings = {
     updateCheckFailed: 'Update-Prüfung fehlgeschlagen (keine Internetverbindung oder GitHub nicht erreichbar).',
     downloadBackup: 'Datenbank-Backup herunterladen (.db)',
     backupHint: 'Zusätzlich legt StuKoApp beim Start automatisch tägliche Sicherungen im Ordner „backups“ an.',
+    backupRetentionLabel: 'Aufbewahrungsdauer automatischer Backups',
+    backupRetentionHint: 'Ältere automatische Tagessicherungen werden automatisch bereinigt (manuelle & Vorab-Sicherungen bleiben erhalten).',
+    backupRetentionSaved: 'Aufbewahrungsdauer gespeichert.',
+    backupRetention7: '1 Woche (7 Tage)',
+    backupRetention14: '2 Wochen (14 Tage)',
+    backupRetention28: '4 Wochen (28 Tage – Standard)',
+    backupRetention60: '2 Monate (60 Tage)',
+    backupRetention90: '3 Monate (90 Tage)',
+    backupRetention180: '6 Monate (180 Tage)',
+    backupRetention365: '1 Jahr (365 Tage)',
     restoreTitle: 'Backup wiederherstellen',
     restoreUploadLabel: 'Backup-Datei einspielen (.db)',
     restoreUploadHint: 'Vor dem Überschreiben wird automatisch eine Sicherheitskopie des aktuellen Stands im Ordner „backups“ angelegt.',
     restoreLocalTitle: 'Vorhandene Sicherungen auf dem Server',
+    restoreScrollHint: '({count} Dateien · ältere Einträge per Scrollen erreichbar)',
     restoreNoLocal: 'Noch keine automatischen Sicherungen vorhanden.',
+    fridayBackupTitle: 'Freitags-Erinnerung: Manuelles Backup',
+    fridayBackupMessage:
+      'Heute ist Freitag – bitte laden Sie eine aktuelle Sicherungskopie der Datenbank herunter und bewahren Sie diese sicher (z. B. auf einem USB-Stick oder Netzlaufwerk) auf.',
+    fridayBackupDownloadBtn: 'Backup jetzt herunterladen (.db)',
+    fridayBackupDismissBtn: 'Heute nicht mehr erinnern',
     restoreButton: 'Wiederherstellen',
     restoreConfirm: 'Aktuelle Datenbank wirklich mit „{name}“ überschreiben? Eine Sicherheitskopie des aktuellen Stands wird vorher automatisch erstellt.',
     restoreSuccess: 'Backup erfolgreich wiederhergestellt! Die Seite wird neu geladen…',
@@ -720,11 +751,27 @@ const EN: UiStrings = {
     updateCheckFailed: 'Update check failed (no internet connection or GitHub unreachable).',
     downloadBackup: 'Download Database Backup (.db)',
     backupHint: 'StuKoApp also creates automatic daily backups in the "backups" folder on startup.',
+    backupRetentionLabel: 'Retention period for automatic backups',
+    backupRetentionHint: 'Older automatic daily snapshots are cleaned up automatically (manual and pre-update/pre-restore backups are kept).',
+    backupRetentionSaved: 'Retention period saved.',
+    backupRetention7: '1 week (7 days)',
+    backupRetention14: '2 weeks (14 days)',
+    backupRetention28: '4 weeks (28 days – default)',
+    backupRetention60: '2 months (60 days)',
+    backupRetention90: '3 months (90 days)',
+    backupRetention180: '6 months (180 days)',
+    backupRetention365: '1 year (365 days)',
     restoreTitle: 'Restore Backup',
     restoreUploadLabel: 'Restore from backup file (.db)',
     restoreUploadHint: 'A safety snapshot of your current database is automatically saved in the "backups" folder before overwriting.',
     restoreLocalTitle: 'Existing Backups on Server',
+    restoreScrollHint: '({count} files · scroll down for older entries)',
     restoreNoLocal: 'No automatic backups found yet.',
+    fridayBackupTitle: 'Friday Reminder: Manual Backup',
+    fridayBackupMessage:
+      'It is Friday — please download a current database backup and store it in a safe external location (e.g. USB drive or network share).',
+    fridayBackupDownloadBtn: 'Download Backup Now (.db)',
+    fridayBackupDismissBtn: 'Dismiss for today',
     restoreButton: 'Restore',
     restoreConfirm: 'Overwrite the current database with "{name}"? A safety copy of your current data will be created automatically first.',
     restoreSuccess: 'Backup restored successfully! Reloading page…',
