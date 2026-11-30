@@ -74,6 +74,12 @@ npm start
 
 Then open `http://localhost:8080` in your browser.
 
-## License
+## License & Disclaimer
 
-[MIT](./LICENSE)
+StuKoApp is free, open-source software licensed under the **[GNU Affero General Public License v3.0 (AGPL-3.0-or-later)](./LICENSE)**.
+You are free to use, study, share, and improve it — and any modified version distributed or offered as a network service must remain free and open source under the same license.
+
+### No Warranty / Haftungsausschluss
+
+- **English:** This software is provided **"AS IS"**, free of charge and **without any warranty of any kind**, express or implied (see Sections 15–16 of the [AGPL-3.0 License](./LICENSE)). StuKoApp is a working-time tracking tool and does **not** constitute legal, labor-law, or tax advice. Employers and payroll accountants remain solely responsible for verifying all calculations, payroll figures, and compliance with applicable labor, social-security, and tax regulations.
+- **Deutsch:** Diese Software wird kostenlos und **ohne jegliche Gewährleistung** („AS IS“, siehe Abschnitte 15–16 der [AGPL-3.0-Lizenz](./LICENSE)) zur Verfügung gestellt. StuKoApp ist ein Hilfsmittel zur Arbeitszeit- und Stundenkontoverwaltung und stellt **keine** Rechts-, Arbeitsrechts- oder Steuerberatung dar. Die Verantwortung für die Prüfung aller Berechnungen, Lohnabrechnungen sowie die Einhaltung geltender arbeits-, sozialversicherungs- und steuerrechtlicher Vorschriften verbleibt vollständig beim jeweiligen Arbeitgeber bzw. der Lohnbuchhaltung.
