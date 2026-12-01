@@ -1,0 +1,17 @@
+{
+  "name": "StuKoApp",
+  "short_name": "StuKoApp",
+  "description": "Stundenkonto-Verwaltung / Working-Time & Hour Account Manager",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#182334",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

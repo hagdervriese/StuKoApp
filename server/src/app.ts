@@ -434,15 +434,30 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
       ? alias.charAt(0).toUpperCase() + alias.slice(1)
       : 'StuKoApp';
 
+    // Windows Explorer only displays IconFile in .url files reliably when pointing to a local .ico file.
+    // When accessed locally on a Windows machine, embed the exact local path to StuKoApp.ico.
+    const isLocalReq =
+      req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
+    let iconFile = `${url}/favicon.ico`;
+    if (process.platform === 'win32' && isLocalReq && options.rootDir) {
+      const directIco = path.join(options.rootDir, 'StuKoApp.ico');
+      const assetIco = path.join(options.rootDir, 'assets', 'stukoapp.ico');
+      if (fs.existsSync(directIco)) {
+        iconFile = directIco;
+      } else if (fs.existsSync(assetIco)) {
+        iconFile = assetIco;
+      }
+    }
+
     const content = [
       '[InternetShortcut]',
       `URL=${url}`,
-      `IconFile=${url}/favicon.ico`,
+      `IconFile=${iconFile}`,
       'IconIndex=0',
       '',
     ].join('\r\n');
     return reply
-      .header('Content-Type', 'application/internet-shortcut; charset=utf-8')
+      .header('Content-Type', 'application/octet-stream')
       .header('Content-Disposition', `attachment; filename="${fileLabel}.url"`)
       .send(content);
   });

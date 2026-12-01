@@ -447,8 +447,11 @@ describe('@stukoapp/server API integration', () => {
       headers: { cookie },
     });
     expect(shortcutRes.statusCode).toBe(200);
+    expect(shortcutRes.headers['content-type']).toContain('application/octet-stream');
     expect(shortcutRes.headers['content-disposition']).toContain('Buchhaltung-buero.url');
     expect(shortcutRes.body).toContain('URL=http://buchhaltung-buero.local:8080');
+    expect(shortcutRes.body).toContain('IconFile=');
+    expect(shortcutRes.body).toContain('IconIndex=0');
   });
 
   it('safely validates and restores a disk-backed SQLite backup while saving a pre-restore snapshot', async () => {

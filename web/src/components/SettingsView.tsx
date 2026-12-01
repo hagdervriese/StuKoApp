@@ -628,11 +628,11 @@ export function SettingsView({
           </div>
         </div>
         <div className="toolbar-group" style={{ marginTop: 12 }}>
-          <a className="btn" href="/api/network/shortcut.url">
+          <a className="btn" href="/api/network/shortcut.url" download="StuKoApp.url">
             {ui.settings.downloadShortcut}
           </a>
           {aliasUrl && lanUrls.length > 0 && (
-            <a className="btn btn-sm" href="/api/network/shortcut.url?target=ip">
+            <a className="btn btn-sm" href="/api/network/shortcut.url?target=ip" download="StuKoApp.url">
               {ui.settings.downloadShortcutIp}
             </a>
           )}
