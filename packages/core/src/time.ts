@@ -134,6 +134,97 @@ export function calcNightBonusMinutes(
   return Math.max(0, Math.min(overlap, workMinutes));
 }
 
+function intervalOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
+  const start = Math.max(aStart, bStart);
+  const end = Math.min(aEnd, bEnd);
+  return end > start ? end - start : 0;
+}
+
+/**
+ * Calculates calendar-day-exact (00:00–24:00) holiday minutes for a shift,
+ * supporting overnight shifts crossing into or out of a public holiday,
+ * capped by net `workMinutes`.
+ */
+export function calcAutoHolidayMinutes(
+  startMinutes: number | null,
+  endMinutes: number | null,
+  workMinutes: number,
+  isHolidayToday: boolean,
+  isHolidayTomorrow: boolean,
+): number {
+  if (workMinutes <= 0) return 0;
+  if (!isHolidayToday && !isHolidayTomorrow) return 0;
+  if (startMinutes === null || endMinutes === null || startMinutes === endMinutes) {
+    return isHolidayToday ? workMinutes : 0;
+  }
+
+  const shiftStart = startMinutes;
+  const shiftEnd = endMinutes > startMinutes ? endMinutes : endMinutes + MINUTES_PER_DAY;
+  let holidayOverlap = 0;
+  if (isHolidayToday) {
+    holidayOverlap += intervalOverlap(shiftStart, shiftEnd, 0, MINUTES_PER_DAY);
+  }
+  if (isHolidayTomorrow) {
+    holidayOverlap += intervalOverlap(shiftStart, shiftEnd, MINUTES_PER_DAY, 2 * MINUTES_PER_DAY);
+  }
+  return Math.max(0, Math.min(holidayOverlap, workMinutes));
+}
+
+/**
+ * Calculates night-window minutes of a shift that fall on non-holiday calendar days
+ * (so each minute receives at most one surcharge, with holiday taking precedence).
+ */
+export function calcNonHolidayNightMinutes(
+  startMinutes: number,
+  endMinutes: number,
+  nightStartMinutes: number,
+  nightEndMinutes: number,
+  isHolidayToday: boolean,
+  isHolidayTomorrow: boolean,
+): number {
+  if (startMinutes === endMinutes || nightStartMinutes === nightEndMinutes) return 0;
+
+  const shiftStart = startMinutes;
+  const shiftEnd = endMinutes > startMinutes ? endMinutes : endMinutes + MINUTES_PER_DAY;
+
+  const nightIntervals: Array<[number, number]> =
+    nightStartMinutes > nightEndMinutes
+      ? [
+          [0, nightEndMinutes],
+          [nightStartMinutes, MINUTES_PER_DAY + nightEndMinutes],
+          [MINUTES_PER_DAY + nightStartMinutes, 2 * MINUTES_PER_DAY],
+        ]
+      : [
+          [nightStartMinutes, nightEndMinutes],
+          [MINUTES_PER_DAY + nightStartMinutes, MINUTES_PER_DAY + nightEndMinutes],
+        ];
+
+  const nonHolidayDays: Array<[number, number]> = [];
+  if (!isHolidayToday) nonHolidayDays.push([0, MINUTES_PER_DAY]);
+  if (!isHolidayTomorrow) nonHolidayDays.push([MINUTES_PER_DAY, 2 * MINUTES_PER_DAY]);
+
+  let overlap = 0;
+  for (const [dayStart, dayEnd] of nonHolidayDays) {
+    const segStart = Math.max(shiftStart, dayStart);
+    const segEnd = Math.min(shiftEnd, dayEnd);
+    if (segEnd <= segStart) continue;
+    for (const [winStart, winEnd] of nightIntervals) {
+      overlap += intervalOverlap(segStart, segEnd, winStart, winEnd);
+    }
+  }
+  return Math.max(0, overlap);
+}
+
+/**
+ * Returns the next calendar day as ISO "YYYY-MM-DD".
+ */
+export function nextIsoDate(isoDate: string): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return isoDate;
+  const d = new Date(Date.UTC(parts[0]!, parts[1]! - 1, parts[2]! + 1));
+  return toIsoDate(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+}
+
 /**
  * Returns the number of calendar days in a given year and month (1..12).
  */

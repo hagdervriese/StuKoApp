@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  calcAutoHolidayMinutes,
   calculateMonth,
   daysInMonth,
   decimalHoursToMinutes,
   formatMinutesAsHHMM,
   formatTimeOfDay,
+  getHolidaysForYear,
+  nextIsoDate,
   parseDurationMinutes,
   parseTimeOfDay,
   round2,
@@ -242,8 +245,56 @@ export function TimesheetView({
     );
   }, [yearData, year, month, payoutTarget, kugHours, bonusHours, isFinalSettlement, entries, settings]);
 
+  // Includes next year's holidays so overnight shifts on Dec 31 -> Jan 1 detect New Year's Day
+  const holidayDateSet = useMemo(() => {
+    const dates = new Set<string>();
+    for (const h of yearData?.holidays ?? []) dates.add(h.date);
+    for (const h of getHolidaysForYear(year + 1, settings.federalState, settings.customHolidays)) {
+      dates.add(h.date);
+    }
+    return dates;
+  }, [yearData?.holidays, year, settings.federalState, settings.customHolidays]);
+
   const updateRow = (index: number, patch: Partial<EditableDayRow>) => {
-    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+    const touchesWorkOrShift =
+      patch.startText !== undefined || patch.endText !== undefined || patch.workText !== undefined;
+    setRows((prev) =>
+      prev.map((r, i) => {
+        if (i !== index) return r;
+        const nextRow: EditableDayRow = { ...r, ...patch };
+        if (
+          settings.autoHolidayHoursEnabled &&
+          touchesWorkOrShift &&
+          patch.holidayText === undefined
+        ) {
+          const isHolidayToday = holidayDateSet.has(nextRow.date);
+          const isHolidayTomorrow = holidayDateSet.has(nextIsoDate(nextRow.date));
+          if (isHolidayToday || isHolidayTomorrow) {
+            const startTrim = nextRow.startText.trim();
+            const endTrim = nextRow.endText.trim();
+            const workTrim = nextRow.workText.trim();
+            const parsedStart = startTrim ? parseTimeOfDay(startTrim) : null;
+            const parsedEnd = endTrim ? parseTimeOfDay(endTrim) : null;
+            const parsedWork = workTrim ? parseDurationMinutes(workTrim) : 0;
+            const inputsValid =
+              (!startTrim || parsedStart !== null) &&
+              (!endTrim || parsedEnd !== null) &&
+              (!workTrim || parsedWork !== null);
+            if (inputsValid) {
+              const autoMin = calcAutoHolidayMinutes(
+                parsedStart,
+                parsedEnd,
+                parsedWork ?? 0,
+                isHolidayToday,
+                isHolidayTomorrow,
+              );
+              nextRow.holidayText = autoMin > 0 ? formatMinutesAsHHMM(autoMin) : '';
+            }
+          }
+        }
+        return nextRow;
+      }),
+    );
     setDirty(true);
     setSaveMessage(null);
     setServerErrors([]);

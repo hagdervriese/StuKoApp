@@ -101,6 +101,8 @@ export interface CompanySettings {
   networkAlias?: string;
   /** Retention period in days for automatic daily server backups (default: 28 = 4 weeks) */
   backupRetentionDays?: number;
+  /** Optional automatic calendar-day holiday hours calculation in timesheet (default: false) */
+  autoHolidayHoursEnabled?: boolean;
 }
 
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
@@ -118,6 +120,7 @@ export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   headerBannerDataUrl: '',
   networkAlias: '',
   backupRetentionDays: 28,
+  autoHolidayHoursEnabled: false,
 };
 
 /**

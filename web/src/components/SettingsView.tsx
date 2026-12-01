@@ -493,6 +493,19 @@ export function SettingsView({
             <input
               type="checkbox"
               disabled={!isAdmin}
+              checked={Boolean(draft.autoHolidayHoursEnabled)}
+              onChange={(e) => updateDraft({ autoHolidayHoursEnabled: e.target.checked })}
+            />
+            <span>
+              <strong>{ui.settings.autoHolidayHoursLabel}</strong>
+              <div className="field-hint">{ui.settings.autoHolidayHoursHint}</div>
+            </span>
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              disabled={!isAdmin}
               checked={draft.aprilVacationRolloverEnabled}
               onChange={(e) => updateDraft({ aprilVacationRolloverEnabled: e.target.checked })}
             />

@@ -167,6 +167,8 @@ export interface UiStrings {
   };
   settings: {
     savedOk: string;
+    autoHolidayHoursLabel: string;
+    autoHolidayHoursHint: string;
     serverCardTitle: string;
     serverCardHint: string;
     localUrl: string;
@@ -439,6 +441,9 @@ const DE: UiStrings = {
   },
   settings: {
     savedOk: 'Einstellungen gespeichert.',
+    autoHolidayHoursLabel: 'Feiertagsstunden automatisch berechnen (kalendertagsgenau 00:00–24:00)',
+    autoHolidayHoursHint:
+      'Trägt Feiertagsstunden in offenen Monaten bei der Zeiteingabe automatisch ein – auch anteilig bei Nachtschichten über Mitternacht (z. B. 30.04. 22:00–06:00 → 2:00 h Nacht + 6:00 h Feiertag). Es gilt immer der höherwertige Zuschlag (keine Doppelzuschläge). Manuelle Anpassungen (z. B. Heiligabend) bleiben jederzeit möglich; abgeschlossene Monate bleiben unverändert.',
     serverCardTitle: 'Server, Netzwerk & Datensicherung',
     serverCardHint: 'Andere PCs im selben Büronetzwerk öffnen StuKoApp einfach über diese Adresse im Browser:',
     localUrl: 'Dieser PC',
@@ -712,6 +717,9 @@ const EN: UiStrings = {
   },
   settings: {
     savedOk: 'Settings saved.',
+    autoHolidayHoursLabel: 'Automatically calculate holiday hours (calendar-day exact 00:00–24:00)',
+    autoHolidayHoursHint:
+      'Automatically fills holiday hours when entering shifts in open months — including split overnight shifts crossing midnight (e.g. Apr 30 22:00–06:00 → 2:00 h night + 6:00 h holiday). Only the higher surcharge applies per hour (no double surcharges). Manual overrides remain possible; locked months are never modified.',
     serverCardTitle: 'Server, Network & Backup',
     serverCardHint: 'Other computers on the same office network can open StuKoApp directly in their browser:',
     localUrl: 'This Computer',

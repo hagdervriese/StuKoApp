@@ -389,6 +389,9 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
         body.aprilVacationRolloverEnabled ?? current.aprilVacationRolloverEnabled,
       overtimeWageAdjustmentEnabled:
         body.overtimeWageAdjustmentEnabled ?? current.overtimeWageAdjustmentEnabled,
+      autoHolidayHoursEnabled: Boolean(
+        body.autoHolidayHoursEnabled ?? current.autoHolidayHoursEnabled ?? false,
+      ),
       customHolidays: Array.isArray(body.customHolidays)
         ? body.customHolidays
         : current.customHolidays,

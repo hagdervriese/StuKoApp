@@ -2,9 +2,11 @@ import { getHolidaysForYear } from './holidays.js';
 import {
   MINUTES_PER_DAY,
   calcNightBonusMinutes,
+  calcNonHolidayNightMinutes,
   calcShiftDurationMinutes,
   decimalHoursToMinutes,
   minutesToDecimalHours,
+  nextIsoDate,
   round2,
 } from './time.js';
 import type {
@@ -163,19 +165,41 @@ export function calculateDay(
       ? calcAbsenceDayMinutes(dailyFactorMinutes, workMinutesSafe)
       : 0;
 
-  // Night bonus is suppressed when holiday hours are logged on the same day
-  const nightBonusMinutes =
-    holidayMinutesSafe > 0 || !hasStart || !hasEnd
-      ? 0
-      : calcNightBonusMinutes(
-          entry.shiftStartMinutes!,
-          entry.shiftEndMinutes!,
-          workMinutesSafe,
-          settings.nightWindowStartMinutes,
-          settings.nightWindowEndMinutes,
-        );
-
   const holiday = holidayMap.get(entry.date);
+  const tomorrowHoliday = holidayMap.get(nextIsoDate(entry.date));
+  const isHolidayToday = Boolean(holiday);
+  const isHolidayTomorrow = Boolean(tomorrowHoliday);
+
+  // Higher-surcharge-wins rule: each worked minute receives at most ONE surcharge.
+  // When holidayMinutes > 0, only non-holiday night minutes earn night bonus,
+  // capped by remaining net work minutes (workMinutes - holidayMinutes).
+  let nightBonusMinutes = 0;
+  if (hasStart && hasEnd && workMinutesSafe > 0) {
+    const rawNight = calcNightBonusMinutes(
+      entry.shiftStartMinutes!,
+      entry.shiftEndMinutes!,
+      workMinutesSafe,
+      settings.nightWindowStartMinutes,
+      settings.nightWindowEndMinutes,
+    );
+    if (holidayMinutesSafe <= 0) {
+      nightBonusMinutes = rawNight;
+    } else {
+      const remainingWorkAfterHoliday = Math.max(0, workMinutesSafe - holidayMinutesSafe);
+      const nonHolidayNight =
+        isHolidayToday || isHolidayTomorrow
+          ? calcNonHolidayNightMinutes(
+              entry.shiftStartMinutes!,
+              entry.shiftEndMinutes!,
+              settings.nightWindowStartMinutes,
+              settings.nightWindowEndMinutes,
+              isHolidayToday,
+              isHolidayTomorrow,
+            )
+          : rawNight;
+      nightBonusMinutes = Math.min(rawNight, nonHolidayNight, remainingWorkAfterHoliday);
+    }
+  }
 
   return {
     date: entry.date,
@@ -247,10 +271,10 @@ export function calculateMonth(
   const effectiveHolidayMap =
     holidayMap ??
     new Map(
-      getHolidaysForYear(input.year, settings.federalState, settings.customHolidays).map((h) => [
-        h.date,
-        h,
-      ]),
+      [
+        ...getHolidaysForYear(input.year, settings.federalState, settings.customHolidays),
+        ...getHolidaysForYear(input.year + 1, settings.federalState, settings.customHolidays),
+      ].map((h) => [h.date, h]),
     );
 
   const effectiveDailyHours =
@@ -527,7 +551,10 @@ export function calculateYear(
   settings: CompanySettings,
 ): YearCalculationResult {
   const holidayMap = new Map(
-    getHolidaysForYear(year, settings.federalState, settings.customHolidays).map((h) => [h.date, h]),
+    [
+      ...getHolidaysForYear(year, settings.federalState, settings.customHolidays),
+      ...getHolidaysForYear(year + 1, settings.federalState, settings.customHolidays),
+    ].map((h) => [h.date, h]),
   );
 
   const sortedInputs = [...monthInputs].sort((a, b) => a.month - b.month);

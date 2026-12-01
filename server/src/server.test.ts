@@ -1297,8 +1297,14 @@ describe('@stukoapp/server API integration', () => {
     try {
       const db = new StuKoDatabase(dbPath);
       expect(db.getSettings().backupRetentionDays).toBe(28);
-      db.updateSettings({ ...db.getSettings(), backupRetentionDays: 14 });
+      expect(db.getSettings().autoHolidayHoursEnabled).toBe(false);
+      db.updateSettings({
+        ...db.getSettings(),
+        backupRetentionDays: 14,
+        autoHolidayHoursEnabled: true,
+      });
       expect(db.getSettings().backupRetentionDays).toBe(14);
+      expect(db.getSettings().autoHolidayHoursEnabled).toBe(true);
 
       fs.mkdirSync(backupsDir, { recursive: true });
       const today = new Date();

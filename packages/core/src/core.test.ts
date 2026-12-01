@@ -3,12 +3,14 @@ import {
   DEFAULT_COMPANY_SETTINGS,
   calcAprilVacationRollover,
   calcAuPaymentHours,
+  calcAutoHolidayMinutes,
   calcNightBonusMinutes,
   calcShiftDurationMinutes,
   calcWageAdjustmentDelta,
   calculateYear,
   formatMinutesAsHHMM,
   getHolidaysForYear,
+  nextIsoDate,
   parseDurationMinutes,
   parseTimeOfDay,
   round2,
@@ -371,5 +373,105 @@ describe('core business rules & agreed bugfixes', () => {
     expect(jan.payroll.lohnHours).toBeCloseTo(80 + 40 + accrual, 6);
     expect(jan.payroll.zeitkontoHours).toBeCloseTo(25, 6);
     expect(res.reconciliation.isBalanced).toBe(true);
+  });
+
+  it('calculates calendar-day-exact auto holiday minutes including overnight and year rollover', () => {
+    // Daytime shift on a holiday: full net work minutes (capped by holiday day)
+    expect(calcAutoHolidayMinutes(8 * 60, 16 * 60 + 30, 8 * 60, true, false)).toBe(8 * 60);
+    // Overnight into holiday (e.g. 30.04. 22:00–06:00): 6:00 on 01.05.
+    expect(calcAutoHolidayMinutes(22 * 60, 6 * 60, 8 * 60, false, true)).toBe(6 * 60);
+    // Overnight into holiday with 30m break (7:30 net work): still 6:00 holiday (capped by work)
+    expect(calcAutoHolidayMinutes(22 * 60, 6 * 60, 7 * 60 + 30, false, true)).toBe(6 * 60);
+    // Overnight out of holiday (e.g. 01.05. 22:00–06:00): 2:00 on 01.05.
+    expect(calcAutoHolidayMinutes(22 * 60, 6 * 60, 8 * 60, true, false)).toBe(2 * 60);
+    // Overnight between two consecutive holidays (25.12. -> 26.12.): full 8:00
+    expect(calcAutoHolidayMinutes(22 * 60, 6 * 60, 8 * 60, true, true)).toBe(8 * 60);
+    // Non-holiday shift: 0
+    expect(calcAutoHolidayMinutes(22 * 60, 6 * 60, 8 * 60, false, false)).toBe(0);
+    // Work-only entry without start/end on a holiday: full workMinutes
+    expect(calcAutoHolidayMinutes(null, null, 6 * 60, true, false)).toBe(6 * 60);
+    // Next ISO date rollover across year boundary
+    expect(nextIsoDate('2025-12-31')).toBe('2026-01-01');
+  });
+
+  it('applies higher-surcharge-wins rule for overnight shifts crossing public holidays', () => {
+    const months = makeEmptyYearInputs(2025);
+    // April 30 -> May 1 (2025-05-01 is Labour Day in NI): 22:00–06:00, 8:00 work, 6:00 holiday -> 2:00 night
+    months[3]!.days.push({
+      date: '2025-04-30',
+      shiftStartMinutes: 22 * 60,
+      shiftEndMinutes: 6 * 60,
+      workMinutes: 8 * 60,
+      isVacation: false,
+      isSick: false,
+      holidayMinutes: 6 * 60,
+    });
+    // May 1 -> May 2: 22:00–06:00, 8:00 work, 2:00 holiday -> 6:00 night
+    months[4]!.days.push({
+      date: '2025-05-01',
+      shiftStartMinutes: 22 * 60,
+      shiftEndMinutes: 6 * 60,
+      workMinutes: 8 * 60,
+      isVacation: false,
+      isSick: false,
+      holidayMinutes: 2 * 60,
+    });
+    // May 28 -> May 29 (2025-05-29 is Ascension Day in NI): 22:00–06:00, 7:30 net work, 6:00 holiday -> 1:30 night
+    months[4]!.days.push({
+      date: '2025-05-28',
+      shiftStartMinutes: 22 * 60,
+      shiftEndMinutes: 6 * 60,
+      workMinutes: 7 * 60 + 30,
+      isVacation: false,
+      isSick: false,
+      holidayMinutes: 6 * 60,
+    });
+    // May 29 (Ascension Day) with holidayMinutes=0 (e.g. auto-holiday OFF): keeps full 8:00 night bonus
+    months[4]!.days.push({
+      date: '2025-05-29',
+      shiftStartMinutes: 22 * 60,
+      shiftEndMinutes: 6 * 60,
+      workMinutes: 8 * 60,
+      isVacation: false,
+      isSick: false,
+      holidayMinutes: 0,
+    });
+    // Dec 31 -> Jan 1 2026 (New Year's Day): 22:00–06:00, 8:00 work, 6:00 holiday -> 2:00 night
+    months[11]!.days.push({
+      date: '2025-12-31',
+      shiftStartMinutes: 22 * 60,
+      shiftEndMinutes: 6 * 60,
+      workMinutes: 8 * 60,
+      isVacation: false,
+      isSick: false,
+      holidayMinutes: 6 * 60,
+    });
+
+    const res = calculateYear(
+      2025,
+      { vacationHours: 0, overtimeHours: 0, previousHourlyWage: 13.0 },
+      months,
+      DEFAULT_COMPANY_SETTINGS,
+    );
+
+    const apr30 = res.months[3]!.days.find((d) => d.date === '2025-04-30')!;
+    expect(apr30.holidayMinutes).toBe(6 * 60);
+    expect(apr30.nightBonusMinutes).toBe(2 * 60);
+
+    const may1 = res.months[4]!.days.find((d) => d.date === '2025-05-01')!;
+    expect(may1.holidayMinutes).toBe(2 * 60);
+    expect(may1.nightBonusMinutes).toBe(6 * 60);
+
+    const may28 = res.months[4]!.days.find((d) => d.date === '2025-05-28')!;
+    expect(may28.holidayMinutes).toBe(6 * 60);
+    expect(may28.nightBonusMinutes).toBe(90);
+
+    const may29 = res.months[4]!.days.find((d) => d.date === '2025-05-29')!;
+    expect(may29.holidayMinutes).toBe(0);
+    expect(may29.nightBonusMinutes).toBe(8 * 60);
+
+    const dec31 = res.months[11]!.days.find((d) => d.date === '2025-12-31')!;
+    expect(dec31.holidayMinutes).toBe(6 * 60);
+    expect(dec31.nightBonusMinutes).toBe(2 * 60);
   });
 });

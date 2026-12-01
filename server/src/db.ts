@@ -226,6 +226,11 @@ export class StuKoDatabase {
         'ALTER TABLE company_settings ADD COLUMN backup_retention_days INTEGER NOT NULL DEFAULT 28;',
       );
     }
+    if (!settingsCols.has('auto_holiday_hours_enabled')) {
+      this.db.exec(
+        'ALTER TABLE company_settings ADD COLUMN auto_holiday_hours_enabled INTEGER NOT NULL DEFAULT 0;',
+      );
+    }
 
     const contractCols = new Set(
       (
@@ -299,6 +304,7 @@ export class StuKoDatabase {
       holidayBonusPercent: Number(row.holiday_bonus_percent ?? 100),
       aprilVacationRolloverEnabled: Boolean(row.april_vacation_rollover_enabled),
       overtimeWageAdjustmentEnabled: Boolean(row.overtime_wage_adjustment_enabled),
+      autoHolidayHoursEnabled: Boolean(row.auto_holiday_hours_enabled),
       customHolidays,
       headerBgColor: String(row.header_bg_color || '#182334'),
       headerBannerDataUrl: String(row.header_banner_data_url ?? ''),
@@ -325,6 +331,7 @@ export class StuKoDatabase {
           holiday_bonus_percent = ?,
           april_vacation_rollover_enabled = ?,
           overtime_wage_adjustment_enabled = ?,
+          auto_holiday_hours_enabled = ?,
           custom_holidays_json = ?,
           header_bg_color = ?,
           header_banner_data_url = ?,
@@ -343,6 +350,7 @@ export class StuKoDatabase {
         settings.holidayBonusPercent,
         settings.aprilVacationRolloverEnabled ? 1 : 0,
         settings.overtimeWageAdjustmentEnabled ? 1 : 0,
+        settings.autoHolidayHoursEnabled ? 1 : 0,
         JSON.stringify(settings.customHolidays ?? []),
         settings.headerBgColor || '#182334',
         settings.headerBannerDataUrl ?? '',
