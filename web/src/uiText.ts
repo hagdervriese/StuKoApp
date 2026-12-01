@@ -176,8 +176,6 @@ export interface UiStrings {
     networkAliasHint: string;
     aliasUrlLabel: string;
     mdnsActiveBadge: string;
-    downloadShortcut: string;
-    downloadShortcutIp: string;
     autostartLabel: string;
     autostartHintWindows: string;
     autostartHintLinux: string;
@@ -450,8 +448,6 @@ const DE: UiStrings = {
     networkAliasHint: 'Wird automatisch im Büronetzwerk per mDNS bekanntgegeben (Windows 10/11, macOS, Linux). So reicht ein einfaches Wort statt einer IP-Adresse.',
     aliasUrlLabel: 'Alias-Adresse (Büro-LAN)',
     mdnsActiveBadge: 'mDNS aktiv',
-    downloadShortcut: 'Windows-Verknüpfung herunterladen (.url)',
-    downloadShortcutIp: 'Verknüpfung über IP (.url)',
     autostartLabel: 'Automatischer Start mit Serverstart',
     autostartHintWindows: 'Startet StuKoApp nach jedem Windows-Neustart automatisch unsichtbar im Hintergrund (Autostart-Ordner, keine Admin-Rechte nötig).',
     autostartHintLinux: 'Richtet einen systemd-Benutzerdienst (stukoapp.service) ein. Für Server ohne Desktop-Anmeldung einmalig „loginctl enable-linger $USER“ ausführen.',
@@ -725,8 +721,6 @@ const EN: UiStrings = {
     networkAliasHint: 'Announced automatically on your office LAN via mDNS (Windows 10/11, macOS, Linux) so staff can remember a simple word instead of an IP address.',
     aliasUrlLabel: 'Alias Address (Office LAN)',
     mdnsActiveBadge: 'mDNS active',
-    downloadShortcut: 'Download Desktop Shortcut (.url)',
-    downloadShortcutIp: 'Shortcut via IP (.url)',
     autostartLabel: 'Start automatically with server/PC boot',
     autostartHintWindows: 'Automatically starts StuKoApp silently in the background after Windows boots (per-user Startup folder, no admin rights required).',
     autostartHintLinux: 'Installs a systemd user service (stukoapp.service). For headless servers without login, run "loginctl enable-linger $USER" once.',

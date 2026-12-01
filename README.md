@@ -33,7 +33,7 @@ Runs as a lightweight self-hosted server with a clean web frontend on **Windows*
   - First-run setup wizard (with optional anonymized demo data) & role-based login (`admin` / `viewer`)
   - Multi-employee monthly **Payroll Summary ("green header")** with formatted **Excel (`.xlsx`)** and **CSV** export
   - Single-employee **LibreOffice Calc (`.ods`, V24) Migration Importer** with preview, non-destructive sanitization, and optional closing-balance pinning
-  - Friendly **Network Alias** with automatic **mDNS** (`http://<alias>.local:8080`) and 1-click Windows desktop shortcut (`.url`)
+  - Friendly **Network Alias** with automatic **mDNS** (`http://<alias>.local:8080`)
   - **Autostart on Boot** toggle in Settings (Windows Startup `.vbs` without admin rights, Linux `systemd --user`, macOS `LaunchAgent`, Docker)
 - **Web Frontend (`@stukoapp/web`)**
   - Employee overview as start page with live monthly completion status (`Locked` / `Open` / `Error!`)

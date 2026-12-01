@@ -440,18 +440,6 @@ describe('@stukoapp/server API integration', () => {
     expect(saveAlias.statusCode).toBe(200);
     expect(saveAlias.json().settings.networkAlias).toBe('buchhaltung-buero');
     expect(saveAlias.json().aliasUrl).toBe('http://buchhaltung-buero.local:8080');
-
-    const shortcutRes = await app.inject({
-      method: 'GET',
-      url: '/api/network/shortcut.url',
-      headers: { cookie },
-    });
-    expect(shortcutRes.statusCode).toBe(200);
-    expect(shortcutRes.headers['content-type']).toContain('application/octet-stream');
-    expect(shortcutRes.headers['content-disposition']).toContain('Buchhaltung-buero.url');
-    expect(shortcutRes.body).toContain('URL=http://buchhaltung-buero.local:8080');
-    expect(shortcutRes.body).toContain('IconFile=');
-    expect(shortcutRes.body).toContain('IconIndex=0');
   });
 
   it('safely validates and restores a disk-backed SQLite backup while saving a pre-restore snapshot', async () => {

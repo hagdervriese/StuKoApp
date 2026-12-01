@@ -413,55 +413,6 @@ export async function createApp(options: CreateAppOptions): Promise<StuKoAppCont
     };
   });
 
-  // --- Windows Desktop Shortcut (.url) for easy LAN access ---
-
-  app.get('/api/network/shortcut.url', async (req, reply) => {
-    if (!requireAuth(req, reply)) return;
-    const settings = db.getSettings();
-    const query = req.query as { target?: string };
-    const alias = sanitizeNetworkAlias(settings.networkAlias ?? '');
-    const portSuffix = port === 80 ? '' : `:${port}`;
-    const lanUrls = getLanUrls(port);
-
-    const url =
-      query.target === 'ip' && lanUrls[0]
-        ? lanUrls[0]
-        : alias
-          ? `http://${alias}.local${portSuffix}`
-          : lanUrls[0] ?? `http://localhost${portSuffix}`;
-
-    const fileLabel = alias
-      ? alias.charAt(0).toUpperCase() + alias.slice(1)
-      : 'StuKoApp';
-
-    // Windows Explorer only displays IconFile in .url files reliably when pointing to a local .ico file.
-    // When accessed locally on a Windows machine, embed the exact local path to StuKoApp.ico.
-    const isLocalReq =
-      req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1';
-    let iconFile = `${url}/favicon.ico`;
-    if (process.platform === 'win32' && isLocalReq && options.rootDir) {
-      const directIco = path.join(options.rootDir, 'StuKoApp.ico');
-      const assetIco = path.join(options.rootDir, 'assets', 'stukoapp.ico');
-      if (fs.existsSync(directIco)) {
-        iconFile = directIco;
-      } else if (fs.existsSync(assetIco)) {
-        iconFile = assetIco;
-      }
-    }
-
-    const content = [
-      '[InternetShortcut]',
-      `URL=${url}`,
-      `IconFile=${iconFile}`,
-      'IconIndex=0',
-      '',
-    ].join('\r\n');
-    return reply
-      .header('Content-Type', 'application/octet-stream')
-      .header('Content-Disposition', `attachment; filename="${fileLabel}.url"`)
-      .send(content);
-  });
-
   // --- OS Autostart with Server / PC Boot ---
 
   app.get('/api/system/autostart', async (req, reply) => {
