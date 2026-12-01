@@ -59,6 +59,13 @@ interface TimesheetViewProps {
 const WEEKDAYS_DE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function formatCompactHours(hours: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale === 'de' ? 'de-DE' : 'en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(round2(hours));
+}
+
 function buildEditableRows(yearData: EmployeeYearData, month: number): EditableDayRow[] {
   const count = daysInMonth(yearData.year, month);
   const mRes = yearData.calculation.months[month - 1];
@@ -767,87 +774,70 @@ export function TimesheetView({
             <div className="summary-grid">
               <div className="summary-box pay">
                 <h3>{t.timesheet.payoutSection}</h3>
-                <div className="kv-row">
-                  <span>{t.overview.paidHours}</span>
-                  <input
-                    type="number"
-                    step="0.25"
-                    min="0"
-                    style={{ width: 90, textAlign: 'right' }}
-                    disabled={readOnly}
-                    value={payoutTarget}
-                    onChange={(e) => {
-                      setPayoutTarget(e.target.value);
-                      setDirty(true);
-                    }}
-                  />
-                </div>
-                {!readOnly && (
-                  <div
-                    className="kv-row"
-                    style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap', paddingTop: 2 }}
-                  >
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        setIsFinalSettlement(false);
-                        setPayoutTarget(String(liveMonth.contract.targetHours));
+                <div className="payout-header-block">
+                  <div className="kv-row" style={{ fontWeight: 600 }}>
+                    <span>{t.overview.paidHours}</span>
+                    <input
+                      type="number"
+                      step="0.25"
+                      min="0"
+                      style={{ width: 90, textAlign: 'right' }}
+                      disabled={readOnly}
+                      value={payoutTarget}
+                      onChange={(e) => {
+                        setPayoutTarget(e.target.value);
                         setDirty(true);
                       }}
+                    />
+                  </div>
+                  {!readOnly && (
+                    <div
+                      className="kv-row"
+                      style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap', paddingTop: 2 }}
                     >
-                      {ui.timesheet.applyStandardPayout} ({liveMonth.contract.targetHours})
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        if (!yearData) return;
-                        const prevMonth =
-                          month > 1 ? yearData.calculation.months[month - 2] : null;
-                        const carryIn = {
-                          previousVacationHours: prevMonth
-                            ? prevMonth.vacationAccount.closingBalance
-                            : yearData.calculation.openingBalances.vacationHours,
-                          previousOvertimeHours: prevMonth
-                            ? prevMonth.overtimeAccount.closingBalance
-                            : yearData.calculation.openingBalances.overtimeHours,
-                          previousHourlyWage: prevMonth
-                            ? prevMonth.contract.hourlyWage
-                            : yearData.calculation.openingBalances.previousHourlyWage,
-                          janFebVacationAccrual:
-                            (yearData.calculation.months[0]?.vacationAccount.accrual ?? 0) +
-                            (yearData.calculation.months[1]?.vacationAccount.accrual ?? 0),
-                        };
-                        const kugVal = Number(kugHours.replace(',', '.')) || 0;
-                        const bonusVal = Number(bonusHours.replace(',', '.')) || 0;
-                        const probe = calculateMonth(
-                          {
-                            year,
-                            month,
-                            contract: liveMonth.contract,
-                            payoutTargetHours: Math.max(
-                              liveMonth.contract.targetHours,
-                              1,
-                            ),
-                            kugHours: kugVal,
-                            bonusHours: bonusVal,
-                            isFinalSettlement: true,
-                            days: entries,
-                          },
-                          carryIn,
-                          settings,
-                        );
-                        let exactPayout = round2(
-                          probe.payout.targetHours + probe.totalAccountBalance,
-                        );
-                        if (exactPayout > 0) {
-                          const verify = calculateMonth(
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setIsFinalSettlement(false);
+                          setPayoutTarget(String(liveMonth.contract.targetHours));
+                          setDirty(true);
+                        }}
+                      >
+                        {ui.timesheet.applyStandardPayout} ({liveMonth.contract.targetHours})
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (!yearData) return;
+                          const prevMonth =
+                            month > 1 ? yearData.calculation.months[month - 2] : null;
+                          const carryIn = {
+                            previousVacationHours: prevMonth
+                              ? prevMonth.vacationAccount.closingBalance
+                              : yearData.calculation.openingBalances.vacationHours,
+                            previousOvertimeHours: prevMonth
+                              ? prevMonth.overtimeAccount.closingBalance
+                              : yearData.calculation.openingBalances.overtimeHours,
+                            previousHourlyWage: prevMonth
+                              ? prevMonth.contract.hourlyWage
+                              : yearData.calculation.openingBalances.previousHourlyWage,
+                            janFebVacationAccrual:
+                              (yearData.calculation.months[0]?.vacationAccount.accrual ?? 0) +
+                              (yearData.calculation.months[1]?.vacationAccount.accrual ?? 0),
+                          };
+                          const kugVal = Number(kugHours.replace(',', '.')) || 0;
+                          const bonusVal = Number(bonusHours.replace(',', '.')) || 0;
+                          const probe = calculateMonth(
                             {
                               year,
                               month,
                               contract: liveMonth.contract,
-                              payoutTargetHours: exactPayout,
+                              payoutTargetHours: Math.max(
+                                liveMonth.contract.targetHours,
+                                1,
+                              ),
                               kugHours: kugVal,
                               bonusHours: bonusVal,
                               isFinalSettlement: true,
@@ -856,44 +846,63 @@ export function TimesheetView({
                             carryIn,
                             settings,
                           );
-                          if (Math.abs(verify.totalAccountBalance) > 0.005) {
-                            exactPayout = round2(exactPayout + verify.totalAccountBalance);
+                          let exactPayout = round2(
+                            probe.payout.targetHours + probe.totalAccountBalance,
+                          );
+                          if (exactPayout > 0) {
+                            const verify = calculateMonth(
+                              {
+                                year,
+                                month,
+                                contract: liveMonth.contract,
+                                payoutTargetHours: exactPayout,
+                                kugHours: kugVal,
+                                bonusHours: bonusVal,
+                                isFinalSettlement: true,
+                                days: entries,
+                              },
+                              carryIn,
+                              settings,
+                            );
+                            if (Math.abs(verify.totalAccountBalance) > 0.005) {
+                              exactPayout = round2(exactPayout + verify.totalAccountBalance);
+                            }
                           }
-                        }
-                        setIsFinalSettlement(true);
-                        setPayoutTarget(String(Math.max(0, exactPayout)));
-                        setDirty(true);
-                      }}
-                    >
-                      {ui.timesheet.applyFinalSettlement}
-                    </button>
-                  </div>
-                )}
-                {isFinalSettlement && (
-                  <div className="kv-row">
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12.5,
-                        color: 'var(--accent)',
-                        cursor: readOnly ? 'default' : 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isFinalSettlement}
-                        disabled={readOnly}
-                        onChange={(e) => {
-                          setIsFinalSettlement(e.target.checked);
+                          setIsFinalSettlement(true);
+                          setPayoutTarget(String(Math.max(0, exactPayout)));
                           setDirty(true);
                         }}
-                      />
-                      <span>{ui.timesheet.finalSettlementActiveLabel}</span>
-                    </label>
-                  </div>
-                )}
+                      >
+                        {ui.timesheet.applyFinalSettlement}
+                      </button>
+                    </div>
+                  )}
+                  {isFinalSettlement && (
+                    <div className="kv-row">
+                      <label
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12.5,
+                          color: 'var(--accent)',
+                          cursor: readOnly ? 'default' : 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isFinalSettlement}
+                          disabled={readOnly}
+                          onChange={(e) => {
+                            setIsFinalSettlement(e.target.checked);
+                            setDirty(true);
+                          }}
+                        />
+                        <span>{ui.timesheet.finalSettlementActiveLabel}</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
                 <div className="kv-row">
                   <span>{t.timesheet.kug}</span>
                   <input
@@ -935,16 +944,39 @@ export function TimesheetView({
                   <span>{t.timesheet.overtime}</span>
                   <span>{formatDecimal(round2(liveMonth.payout.overtimeHours), locale)} h</span>
                 </div>
-                <div className="kv-row total">
-                  <span>{t.payroll.surchargesTotal}</span>
-                  <span>
-                    {formatCurrency(
-                      liveMonth.surcharges.totalBonusAmount,
-                      locale,
-                      settings.currency,
-                    )}
-                  </span>
-                </div>
+                {(() => {
+                  const surchargeParts: string[] = [];
+                  if (liveMonth.totals.nightBonusMinutes > 0) {
+                    surchargeParts.push(
+                      `${formatCompactHours(liveMonth.totals.nightBonusHours, locale)} h ${t.timesheet.night}`,
+                    );
+                  }
+                  if (liveMonth.totals.holidayMinutes > 0) {
+                    surchargeParts.push(
+                      `${formatCompactHours(liveMonth.totals.holidayHours, locale)} h ${t.timesheet.holiday}`,
+                    );
+                  }
+                  return (
+                    <div className="kv-row" style={{ borderBottom: 'none' }}>
+                      <span>
+                        {t.timesheet.surchargesSection}
+                        {surchargeParts.length > 0 && (
+                          <span style={{ color: 'var(--muted)', fontSize: 12.5 }}>
+                            {' '}
+                            ({surchargeParts.join(', ')})
+                          </span>
+                        )}
+                      </span>
+                      <span>
+                        {formatCurrency(
+                          liveMonth.surcharges.totalBonusAmount,
+                          locale,
+                          settings.currency,
+                        )}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="summary-box vac">

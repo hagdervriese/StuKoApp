@@ -530,6 +530,16 @@ table.data-table th.center {
   font-weight: 700;
 }
 
+.payout-header-block {
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+}
+
+.payout-header-block .kv-row {
+  border-bottom: none;
+}
+
 /* --- Auth / Setup Centered Card --- */
 
 .auth-page {
